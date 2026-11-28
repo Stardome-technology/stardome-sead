@@ -183,6 +183,8 @@ alongside the committed artifact.
   the section says so explicitly so an integrator does not build against a
   non-existent behaviour. If `add-attestation-tree-cid` is later implemented,
   this subsection is the single place to update.
-- **Cross-repo duplication.** The broker README also carries integrator guidance;
-  this change does not touch it (tracked separately per the proposal's Impact
-  note).
+- **Cross-repo scope — decided (2026-11-28).** The main-flows knowledge
+  (commit → pin → store) is **centralized in `stardome-sead`** (this change).
+  The broker README is **not** a second home for it: it should only briefly
+  explain what the broker is and how to use it, and link here for the runtime
+  operations. No companion change is opened in the broker repo for this content.

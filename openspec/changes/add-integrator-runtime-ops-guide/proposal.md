@@ -66,8 +66,9 @@ None.
 - `README.md` only (new "Step 5" section between "Step 4 — IPFS pinning" and the
   "Git workflow" section).
 - No runtime behavior, API, or schema impact.
-- **Cross-repo note:** the integrator-facing copy of this contract belongs on the
-  **public** repos (`stardome-sead`, and the broker's own README). Per
-  `hermes-policies/global/repo-policy.md` ("`-private` repos vs public repos"),
-  a doc change touching integrator-facing material may warrant a companion change
-  in `stardome-sead-broker`; that is out of scope here and tracked separately.
+- **Cross-repo scope — decided (2026-11-28):** the main-flows knowledge
+  (commit → pin → store) is **centralized here, in `stardome-sead`**. The broker
+  README (`stardome-sead-broker`) is **not** a second home for this contract: it
+  should only briefly explain what the broker is and how to use it, and link to
+  this guide for the runtime operations. No companion change is opened in the
+  broker repo for this content.
