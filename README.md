@@ -1254,6 +1254,117 @@ Token is **base64url-encoded** CBOR (`RFC 4648 §5`, no padding).
 
 ---
 
+## Step 5 — SEAD runtime operations (integrator)
+
+Once your own firmware has produced a Stardome hardware attestation — the same
+artifact the reference broker produces — you drive three runtime operations
+against your SEAD deployment. They are independent (each can be retried on its
+own); the natural order is **commit → pin → store**.
+
+> **The broker is a reference, not a dependency.** The
+> [stardome-sead-broker](https://github.com/Stardome-technology/stardome-sead-broker)
+> mimics the host firmware attached to a real Stardome module so you can drive a
+> module over UART from a laptop. Your production firmware implements the
+> equivalent tasks itself; the operations below are the contract it must satisfy.
+
+### 5.1 Commit the payload hash to your edge (via the gateway)
+
+POST the attestation artifact to your edge node's **gateway**. The gateway is
+the single public HTTPS entry point; you never talk to edge-service directly
+(it is gRPC-only, on the internal network).
+
+```bash
+# CURL_TLS: "-k" for self-signed/isolated, "" or "--cacert <ca.crt>" for public/private CA
+curl $CURL_TLS -X POST https://edge.example.com/ingest \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SEAD_AUTH_SECRET" \
+  -d '{
+    "module_id":    "<hex>",
+    "org_id":       "<hex>",
+    "edge_id":      "<hex>",
+    "artifact":     "<base64 canonical-CBOR stardome_attestation>",
+    "payload_kind": "attestation"
+  }'
+
+# Response: 201 Created
+# {
+#   "receipt_id":       "<hex>",
+#   "receipt_hex":      "<hex>",
+#   "publish_deadline": <unix_epoch_sec>,
+#   "status":           "accepted",
+#   "payload_hash":     "<hex>"
+# }
+```
+
+- **`artifact` is base64** of the raw `stardome_attestation` CBOR bytes. The
+  gateway decodes it and derives `payload_hash = SHAKE256(artifact)` (32 bytes,
+  hex) — the value committed to the SEAD DAG. **You do not send the hash**; the
+  edge derives it. You *may* send `payload_hash` as a cross-check; if present it
+  must match, or the request is rejected `ERR_INVALID_BODY`.
+- **Auth:** a valid org auth token as `Authorization: Bearer` (the shared
+  `SEAD_AUTH_SECRET`, or a CBOR org auth token). The token's `org_id` must match
+  the body's `org_id` (org-boundary check).
+- **`payload_kind`** defaults to `"attestation"`; `"message"` is the
+  internal-messaging kind (raw bytes, not CBOR).
+- The edge mints the authoritative receipt and drives the commit pipeline
+  (`edge_commit` → sead-core → the frontier grows). Keep `receipt_id` and
+  `payload_hash` for later lookup (`GET /receipt/{id}`,
+  `GET /verification-package/{hash}`, `GET /chain-of-custody/{hash}`).
+
+### 5.2 Pin the attestation to your IPFS node
+
+Two equivalent paths — pick one:
+
+- **Through the gateway (SEAD-integrated):** `POST /pin` with
+  `{"artifact": "<hex>", "auth_token": "<token>"}` →
+  `{cid, payload_hash, status:"pinned"}`. The gateway proxies to the pin-service
+  over gRPC, which relays the token to IPFS as the Bearer header and records the
+  `payload_hash → CID` mapping (resolvable via `GET /cid/{payload_hash}`). See
+  [Step 4](#step-4--ipfs-pinning) for the full request/response.
+- **Directly to the IPFS node:** `POST https://ipfs.<yourdomain>/api/v0/add`
+  with `Authorization: Bearer <token>` (the node's nginx `auth_request`
+  subrequest verifies the token against the gateway). See
+  [stardome-ipfs](https://github.com/Stardome-technology/stardome-ipfs).
+
+> **What is pinned:** only the raw `stardome_attestation` CBOR bytes. The Merkle
+> tree and inclusion proof are **not** pinned by the SEAD pipeline — storing the
+> tree is the integrator's responsibility. The verifier checks
+> `merkle_root == commitment_root` without requiring the full tree.
+
+### 5.3 Store the source data on your remote storage
+
+The source data (the bytes the attestation commits to) lives on **your** remote
+storage, not in SEAD. SEAD's `source-data-service` provides *controlled
+disclosure* of it: a verifier requests disclosure through the gateway
+(`POST /disclosure/request`), and the service releases the source data only to
+authorized, org-bound requesters. Keep the source data addressable by the same
+`payload_hash` / `merkle_root` so a verifier can bind it to the committed
+attestation.
+
+### 5.4 Optional — pin the Merkle tree and bind its CID to the commit
+
+The Merkle tree is not pinned by the SEAD pipeline (5.2), but the schema
+reserves a place to record its CID on the commit itself, so a verifier can
+resolve it: `tree_cid` (**field 96**) on `edge_commit_body`, an optional
+`tstr` carrying the IPFS CID (text form, e.g. CIDv1) of the tree produced
+alongside the committed artifact.
+
+- **Resolution path:** `payload_hash → edge_commit (field 3) → tree_cid
+  (field 96) → IPFS retrieve of the tree bytes`.
+- **Optional and non-identity:** absent means the tree was not pinned — a valid,
+  unchanged state. `tree_cid` is metadata *about* the artifact the commit
+  already binds via `payload_hash`; it is **not** a new identity object and must
+  not be confused with `payload_hash`. `/verify` behaviour is unchanged by its
+  presence or absence.
+- **Status:** `tree_cid` is **specified** in
+  [`sead_v1.4.0.cddl`](https://github.com/Stardome-technology/stardome-cbor-schemes/blob/main/sead_v1.4.0.cddl)
+  (absorbed from the `add-attestation-tree-cid` change) but **not yet
+  implemented** end-to-end — no producer sets it today. Until it is wired
+  through, pin the tree under your own scheme and keep the CID alongside your
+  source data.
+
+---
+
 ## Git workflow
 
 This repository follows GitHub Flow (https://docs.github.com/en/get-started/using-github/github-flow).
