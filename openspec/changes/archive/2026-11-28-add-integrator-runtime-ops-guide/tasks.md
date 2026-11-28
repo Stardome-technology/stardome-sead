@@ -11,4 +11,4 @@ Design: `design.md` (contains the exact text to insert). Docs-only change.
 ## 2. Quality gate
 
 - [x] 2.1 `openspec validate add-integrator-runtime-ops-guide` passes (expect "Change ... is valid"; `skip_specs: true` in `.openspec.yaml`, zero deltas accepted).
-- [ ] 2.2 Commit on `feat/add-integrator-runtime-ops-guide`, push, open MR (squash into `main` is human-gated per AGENTS.md — protected `main`).
+- [x] 2.2 Commit on `feat/add-integrator-runtime-ops-guide`, push, open MR (squash into `main` is human-gated per AGENTS.md — protected `main`). Merged as PR #50 (`bb8bcc5`).
