@@ -830,6 +830,12 @@ The module's XMSS private key lives inside the hardware — it cannot be
 exported. You must connect the module via UART and use
 `stardome-client endorse` to request the signature.
 
+> **Module not on the bench?** If the module is already mounted and connected
+> to its host, and only reachable over your network, your host firmware can
+> produce the same endorsement by relaying the `FLAG_SIGN` exchange. The
+> on-wire contract your firmware must implement — what to build, call, and
+> parse back — is [docs/remote-endorsement.md](docs/remote-endorsement.md).
+
 #### Generate the signature
 
 ```bash
