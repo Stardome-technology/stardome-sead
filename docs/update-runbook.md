@@ -13,10 +13,11 @@ below is run by hand, in this order. The design rationale for each gate is
 > **Fresh node?** A node that never ran the old shared-volume layout has
 > nothing to migrate: create the external `edge_data` volume
 > (`docker volume create stardome-sead_edge_data`) and `docker compose up -d`.
-> Steps 5–7 below do not apply.
+> Steps 5–9 below do not apply.
 
-The sequence is: **verify working tree → verify keys → pull → stop → snapshot →
-create volumes → migrate → `up -d` → verify.**
+The sequence is: **verify working tree → verify keys → pull → `down` → snapshot →
+create volumes → change owners → migrate → `up -d` → verify.** The stack stays
+down from step 5 to step 10, so the node is stopped once for the whole update.
 
 ## Prerequisites
 
@@ -102,15 +103,21 @@ Save the output.
 ## 5. Stop the stack
 
 ```bash
-docker compose stop
+docker compose down
 ```
+
+Use `down`, not `stop`. This update also changes the stack's networks
+(stardome-sead#48 splits them into `public` and an internal `backend`), and
+`stop` keeps the containers and the networks they are attached to, so the old
+network layout would outlive the update. `down` removes the project's
+containers and networks and keeps every volume; the `up -d` in step 10
+recreates them as the new Compose files declare.
 
 **Never `docker compose down -v`** on a deployed node: `-v` deletes the
 project-scoped volumes (`sead_core_data`, `pin_data`, `sourcedata_data`) with
 every database in them. `edge_data` survives `-v` only because it is external,
-but there is no routine operation that needs `-v`. Plain `stop` is enough —
-the migration's pre-flight only requires that no project containers are
-running.
+but there is no routine operation that needs `-v`. The migration's pre-flight
+requires only that no project containers are running.
 
 ## 6. Snapshot the old shared volume (backup before migrate)
 
@@ -148,7 +155,20 @@ lab edges it already exists as a **stale orphan** holding a 0-byte
 `pin-service.db`. That is expected — the migration overwrites it with the real
 database. The 0-byte file must never be used as a restore source.
 
-## 8. Run the migration
+## 8. Change the file owners (nodes still on images before `v0.1.0`)
+
+When the node's files are still owned by the users of the images before
+`v0.1.0` (uid `100`, or root), change their owners now, **before** the volume
+migration, with the stack still down from step 5: run steps 3 to 5 of
+[Moving a node to the v0.1.0 user](../README.md#moving-a-node-to-the-v010-user)
+in the README. The ownership script changes owners in place on the
+`sead_data` volume, where the data still is; the volume migration then copies
+files the image user already owns and sets the same owner on every copy.
+
+A node whose files `10001` already owns needs nothing here: the `--dry-run`
+prints no `would chown` line, and a real run changes nothing.
+
+## 9. Run the migration
 
 ```bash
 sudo scripts/migrate_volumes.sh --dry-run   # pre-flight + plan, touches nothing
@@ -157,13 +177,15 @@ sudo scripts/migrate_volumes.sh
 
 What it does (design D2–D4): checkpoints each WAL, copies `db` + `-wal` +
 `-shm` to the per-service volume, verifies with `PRAGMA integrity_check` and
-per-table row counts, re-owns everything to the image user in
+per-table row counts, copies edge-service's high-water mark `edge.db.hwm`
+beside `edge.db` when the node has one, re-owns everything to the image user in
 `scripts/image-user.env` (`10001:10001`), and only then renames the
 old `edge.db` to `edge.db.migrated` — nothing is deleted. It is idempotent (a
-second run is a no-op) and fails closed: any verification failure aborts
-**before** the rename with the source volume intact.
+second run is a no-op) and fails closed: any verification failure, a row count
+it cannot read included, aborts **before** the rename with the source volume
+intact.
 
-## 9. Start the stack
+## 10. Start the stack
 
 ```bash
 docker compose up -d
@@ -174,7 +196,7 @@ If `up` fails with `external volume "stardome-sead_edge_data" not found`, step
 edge sign from index 0 and reuse spent XMSS leaves. Create the volume, never
 paper over the error.
 
-## 10. Verify
+## 11. Verify
 
 - **Services healthy:** `docker compose ps` shows the stack up and healthy
   (edge-service, sead-core, pin-service, source-data-service, gateway,
@@ -191,6 +213,9 @@ paper over the error.
 
   Each must print `ok`. Spot-check row counts against the source (the
   migration already compared them table by table).
+- **High-water mark moved with `edge.db`:** when `sead_data` holds
+  `edge.db.hwm`, `edge_data` holds an identical copy beside `edge.db`. A node
+  that never had one still has none; the migration doesn't create it.
 - **Key index moved forward, never backward:** the first signature after the
   update must use an index **greater** than the value recorded in step 4. If
   it is equal or lower, stop the edge — that is leaf reuse, treat it as a
@@ -200,7 +225,7 @@ paper over the error.
   removed. It is the only recovery path — leave it in place until everything
   above has been verified for a while.
 
-## 11. After the update
+## 12. After the update
 
 - **Routine backups** now use the script: `scripts/backup_databases.sh`
   checkpoints and snapshots `sead.db`, `sourcedata.db` and `pin-service.db`
