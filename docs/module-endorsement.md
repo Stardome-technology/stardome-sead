@@ -90,3 +90,9 @@ docker run --rm -v "$(pwd):/data" \
 
 Modules added **after** the genesis still join via the revoke → re-genesis
 lifecycle above.
+
+For a module that is no longer on the bench — mounted and connected to its
+host, reachable only over the integrator's network — the endorsement is
+produced by the host firmware relaying the same `FLAG_SIGN` exchange. The
+on-wire contract (what the firmware builds, calls, and parses back) is
+[docs/remote-endorsement.md](remote-endorsement.md).
