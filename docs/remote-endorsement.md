@@ -40,7 +40,8 @@ Send one SWP frame:
 
 ### Assembling `sign_request_payload`
 
-The payload is the CBOR array
+The payload is a CBOR **array** (v1.0.0 — the form the current firmware
+supports):
 
 ```text
 sign_request_payload = [[ bstr, bstr ], true]
@@ -66,8 +67,16 @@ bstr[1] = not_before_8be ‖ not_after_8be  ; each 8-byte big-endian
   content. The verifier must reproduce this exact encoding.
 - **`true`** requests that leaf hashes be included in the attestation response.
 
-The full schema is
-[`stardome_sign_request_scheme_v1.0.0_0.cddl`](https://github.com/Stardome-technology/stardome-cbor-schemes/blob/main/stardome_sign_request_scheme_v1.0.0_0.cddl).
+> **Schema version note.** The request is an **array** in v1.0.0
+> (`sign_request_payload = [[+ bstr], bool, ? [+ bstr]]`) and a **map** in
+> v2.0.0 (`stardome_attestation_request = {1: epoch, 2: previous_mark_w_hash,
+> 3: nonce, 4: shcap_policy_id, 5: [+ bstr], 6: stardome_chain_data,
+> 7: with_leaf_hashes, ? 8: host_time_claim}`). The current firmware supports
+> only v1.0.0, so the array form above is the one to implement today; both
+> schemes are public in
+> [`stardome-cbor-schemes`](https://github.com/Stardome-technology/stardome-cbor-schemes)
+> (`stardome_sign_request_scheme_v1.0.0_0.cddl` and
+> `stardome_attestation_request_schema_v2.0.0.cddl`).
 
 ## The response
 
