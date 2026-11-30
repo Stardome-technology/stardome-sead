@@ -24,7 +24,10 @@ threatens the key index.
 - **One volume per service**, with `edge.db` on a volume of its own that is never deleted.
 - **A migration** from the shared `sead_data` volume to the new per-service volumes, run with the
   stack stopped. After copying, it renames the old `edge.db` inside `sead_data` so that falling back
-  to the old files makes edge-service **fail** rather than sign with already-spent indices.
+  to the old files makes edge-service **fail** rather than sign with already-spent indices. It also
+  copies edge-service's high-water mark `edge.db.hwm` beside `edge.db` when the node has one, treats
+  a row count it cannot read as an error, and gives the image user ownership of each destination
+  volume's data directory (not just the copied files).
 - **`external: true` on the `edge.db` volume**, so on an updated node without the migration `up`
   stops with an error instead of starting edge-service against an empty `edge.db`.
 - **A backup script** for `sead.db`, `sourcedata.db` and `pin-service.db` that deliberately **excludes**

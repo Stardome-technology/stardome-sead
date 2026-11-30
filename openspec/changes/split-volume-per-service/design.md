@@ -135,6 +135,26 @@ The migration does **not** remove the orphan volume; it is documented as unused.
 4. The real hazard is someone "restoring" from the 0-byte database — that is fixed by
    documentation, not deletion.
 
+### D9 — The XMSS high-water mark travels with `edge.db`
+
+edge-service keeps its high-water mark in `<db_path>.hwm`, beside `edge.db`. The migration copies
+`edge.db.hwm` to the edge volume when the source has one, verifies the copy byte for byte, and gives
+it the image user's owner. When the source has none — the state both production edges were in — the
+migration migrates without one and never fabricates a mark; edge-service logs its existing
+"no mark but signing state" warning and leaves rewind detection off, unchanged from before the
+migration. The original stays in `sead_data` beside `edge.db.migrated`. The backup never includes
+any `*.hwm` (D5's explicit list already excludes it).
+
+### D10 — The destination volume's data directory is chowned to the image user
+
+`docker volume create` creates `_data` owned `root:root` mode `0755`. SQLite creates `-wal`/`-shm`
+**inside the directory** holding its database, so a service running as the image user fails with
+"attempt to write a readonly database" when the directory is root-owned — even when it owns the
+database file itself. This was hit on both production edges on 2026-11-30: sead-core and
+source-data-service crash-looped until the four new `_data` directories were chowned by hand.
+The migration now chowns each destination volume's data directory alongside the copied files
+(task 2.4), with the same stat re-check.
+
 ## Risks / Trade-offs
 
 - **The migration touches the only copy of the key index.** Mitigation: D2 (rename, not delete), D3
@@ -152,14 +172,21 @@ The migration does **not** remove the orphan volume; it is documented as unused.
 1. Verify the working tree (D7) — `git diff --quiet origin/main -- compose.yaml compose.production.yaml`
    must be empty; clear the stale flag with `git checkout --`.
 2. Confirm the three key files exist and are readable by 10001:10001 (D7).
-3. `git pull`.
-4. Stop the stack.
+3. `git pull` (fetch first: a stale `origin/main` ref silently fast-forwards to an older commit).
+4. Stop the stack with `docker compose down` — not `stop`: the network split needs the networks
+   recreated, and `stop` keeps containers attached to the old ones. Never `down -v` on a deployed
+   node.
 5. `docker volume create` the new per-service volumes (including the external `edge.db` one).
-5. Run the migration script (`--dry-run` first).
-6. `up -d`.
-7. Verify: row counts per table match, `PRAGMA integrity_check` is `ok`, edge-service is healthy and
-   its next signature uses an index greater than the last one before the migration.
-8. Runbook note (D8): state that `stardome-sead_pin_data` is a stale orphan containing a 0-byte
+6. Change owners before the data moves: on a node still on pre-`v0.1.0` file owners, run the
+   ownership migration now, in the same stop — it edits `sead_data` in place, where the data still
+   is, and the volume migration then copies files the image user already owns.
+7. Run the migration script (`--dry-run` first). It chowns the copied files and each destination
+   volume's data directory (D10) before the rename.
+8. `up -d`.
+9. Verify: row counts per table match, `PRAGMA integrity_check` is `ok`, edge-service is healthy and
+   its next signature uses an index greater than the last one before the migration; when the node
+   had an `edge.db.hwm`, an identical copy sits beside `edge.db` on the edge volume (D9).
+10. Runbook note (D8): state that `stardome-sead_pin_data` is a stale orphan containing a 0-byte
    `pin-service.db`, must never be used as a restore source, and may be removed manually
    (`docker volume rm stardome-sead_pin_data`) after the migration is verified.
 
