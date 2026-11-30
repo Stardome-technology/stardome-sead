@@ -209,8 +209,10 @@ another's volume:
   volume into this layout: checkpoint, copy, verify (integrity + row counts),
   and only then rename the old `edge.db` to `edge.db.migrated` — nothing is
   deleted, and a rollback fails loudly instead of using stale files. Run it
-  with `--dry-run` first. The full procedure for updating a deployed node —
-  verify the working tree, pull, stop, create volumes, migrate, verify — is
+  with `--dry-run` first. It also copies edge-service's high-water mark
+  `edge.db.hwm` beside `edge.db` when the node has one. The full procedure
+  for updating a deployed node — verify the working tree, pull, `down`,
+  create volumes, change owners, migrate, `up -d`, verify — is
   [docs/update-runbook.md](docs/update-runbook.md).
 
 ### Configure
@@ -571,6 +573,15 @@ On native Docker Engine on Linux, once per node:
 
 5. Run the same command without `--dry-run`. Check that the two
    `[key] checksum` lines match: changing an owner never changes the key.
+
+   When the same update also moves the node off the shared `sead_data`
+   volume, run the volume migration here, after the owners and before the
+   start, in the same stop: create the volumes and run
+   `scripts/migrate_volumes.sh`, as steps 7 and 9 of
+   [docs/update-runbook.md](docs/update-runbook.md) describe. The order is
+   owners, then volumes, then `up`: the ownership script changes owners in
+   place on `sead_data`, where the data still is, and the volume migration
+   copies those files and sets the same owner on every copy.
 6. Start the stack, and check that gossip-node logs the PeerId it had before:
 
    ```bash

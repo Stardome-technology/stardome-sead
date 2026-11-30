@@ -43,6 +43,10 @@
 #   - This script never creates and never removes volumes. Destination
 #     volumes must already exist (`docker volume create`, see the runbook).
 #
+# edge.db's high-water mark (edge.db.hwm) is copied beside it when present
+# and stays in the source volume too; a source without one migrates without
+# it. A row count that cannot be read is an error, not an empty value.
+#
 # Status: tasks 2.2 (checkpoint + copy + verify), 2.3 (rename marker),
 # 2.4 (ownership preservation) and 2.5 (fail-closed contract, documented and
 # harness-verified) are implemented. main() runs end-to-end.
@@ -58,6 +62,9 @@ DEST_VOLS=(
 )
 # Databases living in the source volume (explicit list, never a glob — D5).
 DB_FILES=(sead.db edge.db pin-service.db sourcedata.db)
+# Suffix of edge-service's XMSS high-water mark file, kept beside edge.db
+# (<db_path>.hwm). Copied with edge.db when present; never backed up.
+HWM_EXT=".hwm"
 # Which destination volume each database migrates to (design.md D3/D4).
 declare -A DEST_FOR=(
   [sead.db]="${PROJECT}_sead_core_data"
@@ -120,6 +127,7 @@ preflight() {
   # Tool availability (fail closed — the copy/verify phase needs both).
   command -v docker >/dev/null 2>&1 || fail "docker CLI not found; this script requires Docker"
   command -v sqlite3 >/dev/null 2>&1 || fail "sqlite3 CLI not found; the checkpoint/verify phase requires it"
+  command -v cmp >/dev/null 2>&1 || fail "cmp not found; verifying the high-water mark copy requires it"
 
   # (a) Stack stopped: no running containers of the compose project.
   local running
@@ -193,6 +201,8 @@ print_plan() {
   echo "      PRAGMA wal_checkpoint(TRUNCATE) on the source db"
   echo "      copy <db>, <db>-wal, <db>-shm to its destination volume"
   echo "      PRAGMA integrity_check + per-table row counts on the copy"
+  echo "      (a row count that cannot be read aborts the migration)"
+  echo "    copy edge.db${HWM_EXT} (high-water mark) beside edge.db when present, verify it byte for byte"
   echo "  chown ${OWN_UID}:${OWN_GID} on every copied file + sidecars (implemented, task 2.4)"
   echo "  rename ${SRC_VOL}/edge.db -> edge.db.migrated (implemented; D2: rename, never delete)"
   echo "  abort before the rename on any verification failure (task 2.5, D4)"
@@ -205,13 +215,28 @@ print_plan() {
 # ---------------------------------------------------------------------------
 
 db_table_row_counts() {
-  # Prints "table|count" lines for every user table in a database.
-  local db="$1" t
-  sqlite3 "$db" \
-    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;" \
-  | while IFS= read -r t; do
-      printf '%s|%s\n' "$t" "$(sqlite3 "$db" "SELECT COUNT(*) FROM \"${t}\";")"
-    done
+  # Prints "table|count" lines for every user table in a database, and
+  # returns non-zero, with an ERROR on stderr, when a count cannot be read.
+  # A failed `$(sqlite3 ...)` yields an empty string, and two empty counts
+  # would compare equal, so every sqlite3 exit status is checked and an
+  # empty or non-numeric count is refused. The loop reads a here-string,
+  # not a pipe, so a `return 1` inside it leaves this function rather than
+  # a subshell; the table names are read first so that no two connections
+  # to the database are open at once. Callers run this inside `$(...)`,
+  # where `set -e` does not apply, and MUST check its exit status.
+  local db="$1" names t n
+  names="$(sqlite3 "$db" \
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;")" \
+    || { echo "ERROR: listing the tables of ${db} failed" >&2; return 1; }
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    n="$(sqlite3 "$db" "SELECT COUNT(*) FROM \"${t}\";")" \
+      || { echo "ERROR: counting the rows of table '${t}' in ${db} failed" >&2; return 1; }
+    case "$n" in
+      ''|*[!0-9]*) echo "ERROR: row count of table '${t}' in ${db} is '${n}', not a number" >&2; return 1 ;;
+    esac
+    printf '%s|%s\n' "$t" "$n"
+  done <<<"$names"
 }
 
 checkpoint_copy_verify() {
@@ -260,9 +285,12 @@ checkpoint_copy_verify() {
       fail "integrity_check on copy ${DEST_FOR[$db]}/${db} failed: ${out}"
     fi
 
-    # 4. ...and per-table row counts must match the source exactly.
-    src_counts="$(db_table_row_counts "${src_mp}/${db}")"
-    dest_counts="$(db_table_row_counts "${dest_mp}/${db}")"
+    # 4. ...and per-table row counts must match the source exactly. A count
+    #    that cannot be read is an error, never an empty value (task 2.5).
+    src_counts="$(db_table_row_counts "${src_mp}/${db}")" \
+      || fail "cannot read the row counts of ${SRC_VOL}/${db}"
+    dest_counts="$(db_table_row_counts "${dest_mp}/${db}")" \
+      || fail "cannot read the row counts of copy ${DEST_FOR[$db]}/${db}"
     if [ "$src_counts" != "$dest_counts" ]; then
       fail "row counts differ between ${SRC_VOL}/${db} and ${DEST_FOR[$db]}/${db}:
 --- source ---
@@ -272,6 +300,23 @@ ${dest_counts}"
     fi
     n="$(printf '%s\n' "$src_counts" | grep -c . || true)"
     note "verified ${DEST_FOR[$db]}/${db}: integrity ok, ${n} table(s) row counts match"
+
+    # 5. edge.db only: copy edge-service's XMSS high-water mark beside it.
+    #    edge-service keeps the mark in <db_path>.hwm; an edge.db with
+    #    signing state and no mark beside it is logged and the mark left
+    #    absent, which turns off detection of a rewound edge.db. The mark is
+    #    optional: a node that never wrote one migrates without it.
+    if [ "$db" = "edge.db" ]; then
+      if [ -f "${src_mp}/${db}${HWM_EXT}" ]; then
+        cp -f "${src_mp}/${db}${HWM_EXT}" "${dest_mp}/${db}${HWM_EXT}" \
+          || fail "copying ${db}${HWM_EXT} to ${DEST_FOR[$db]} failed"
+        cmp -s "${src_mp}/${db}${HWM_EXT}" "${dest_mp}/${db}${HWM_EXT}" \
+          || fail "copy ${DEST_FOR[$db]}/${db}${HWM_EXT} differs from ${SRC_VOL}/${db}${HWM_EXT}"
+        note "copied ${db}${HWM_EXT} (high-water mark) to ${DEST_FOR[$db]}, content identical"
+      else
+        note "no ${db}${HWM_EXT} (high-water mark) in ${SRC_VOL}; nothing to copy"
+      fi
+    fi
   done
 }
 
@@ -284,11 +329,13 @@ preserve_ownership() {
   # the rename converge. The script already needs root to read the Docker
   # volume tree (preflight du), so a chown failure is fatal; the stat
   # re-check catches a chown that silently does nothing.
-  local dest_mp db ext f owner
+  local dest_mp db ext f owner exts
   for db in "${DB_FILES[@]}"; do
     dest_mp="$(volume_mountpoint "${DEST_FOR[$db]}")"
     [ -n "$dest_mp" ] || fail "cannot resolve mountpoint of '${DEST_FOR[$db]}'"
-    for ext in "" -wal -shm; do
+    exts=("" -wal -shm)
+    [ "$db" = "edge.db" ] && exts+=("$HWM_EXT")
+    for ext in "${exts[@]}"; do
       f="${dest_mp}/${db}${ext}"
       [ -e "$f" ] || continue
       chown "${OWN_UID}:${OWN_GID}" "$f" \

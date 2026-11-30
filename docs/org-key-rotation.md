@@ -32,7 +32,10 @@ Rotate the org key when any of these is true:
 - The `gen-bootstrap` Docker image (or a local build that supports
   `--key-index-db`).
 - The gateway URL and `SEAD_AUTH_SECRET` (Bearer) of **every** node in the
-  federation, and the location of each edge's `edge.db` (the `sead_data` volume).
+  federation, and the location of each edge's `edge.db`: the `edge_data` volume
+  (`stardome-sead_edge_data`). On a node that ran `scripts/migrate_volumes.sh`,
+  the old shared `sead_data` volume holds only a frozen copy, renamed
+  `edge.db.migrated`; never read or merge into it.
 - The list of edges under this org (org id, edge ids, hosts).
 - A chosen rotation window. Between step 2 (revoke) and step 5 (service
   recreation) the edges cannot sign new commits with the org key — commits and
@@ -193,7 +196,7 @@ cd ~/stardome-sead   # same compose directory as always
 docker compose stop edge-service
 
 docker run --rm \
-  -v "$(docker volume inspect --format '{{ .Name }}' <project>_sead_data)":/data \
+  -v "$(docker volume inspect --format '{{ .Name }}' stardome-sead_edge_data)":/data \
   -v "$(pwd)":/boot \
   sqlite/sqlite3:3.45 /bin/sh -c '
     cp /data/edge.db /data/edge.db.bak-rotation
@@ -203,7 +206,7 @@ docker run --rm \
   '
 
 # Confirm the new org key's row is present with idx >= 2 (leaves 0..N consumed by bootstrap):
-docker run --rm -v <project>_sead_data:/data sqlite/sqlite3:3.45 \
+docker run --rm -v stardome-sead_edge_data:/data sqlite/sqlite3:3.45 \
   sqlite3 /data/edge.db "SELECT key_id, idx FROM key_index;"
 ```
 
@@ -312,7 +315,7 @@ Run all gates on **every** edge before declaring the rotation done:
 2. **Leaf ≥ 2 proof** — the org-key handoff actually took:
 
    ```bash
-   docker run --rm -v <project>_sead_data:/data sqlite/sqlite3:3.45 \
+   docker run --rm -v stardome-sead_edge_data:/data sqlite/sqlite3:3.45 \
      sqlite3 /data/edge.db "SELECT key_id, idx FROM key_index;"
    ```
 
