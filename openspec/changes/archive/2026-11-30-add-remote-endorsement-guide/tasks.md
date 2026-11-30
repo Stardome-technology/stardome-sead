@@ -25,9 +25,10 @@ Design: `design.md`. Docs-only change.
 
 ## 3. Quality gate
 
-- [ ] 3.1 `openspec validate add-remote-endorsement-guide` passes (expect
+- [x] 3.1 `openspec validate add-remote-endorsement-guide` passes (expect
       "Change ... is valid"; `skip_specs: true` in `.openspec.yaml`, zero
       deltas accepted).
-- [ ] 3.2 Verify the Markdown renders (headings, fenced blocks, links resolve).
-- [ ] 3.3 Commit on `feat/add-remote-endorsement-guide`, push, open MR (squash
-      into `main` is human-gated per AGENTS.md — protected `main`).
+- [x] 3.2 Verify the Markdown renders (headings, fenced blocks, links resolve).
+- [x] 3.3 Commit on `feat/add-remote-endorsement-guide`, push, open MR (squash
+      into `main` is human-gated per AGENTS.md — protected `main`). Archived
+      on the feature branch before merge (`9568f65`).
