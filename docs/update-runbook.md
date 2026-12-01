@@ -8,7 +8,7 @@ per-service volumes (`sead_core_data`, `edge_data`, `pin_data`,
 
 There is **no systemd unit and no update script** on the nodes — every step
 below is run by hand, in this order. The design rationale for each gate is
-`openspec/changes/split-volume-per-service/design.md` (D1–D8).
+`openspec/changes/archive/2026-11-30-split-volume-per-service/design.md` (D1–D10).
 
 > **Fresh node?** A node that never ran the old shared-volume layout has
 > nothing to migrate: create the external `edge_data` volume
@@ -175,15 +175,26 @@ sudo scripts/migrate_volumes.sh --dry-run   # pre-flight + plan, touches nothing
 sudo scripts/migrate_volumes.sh
 ```
 
-What it does (design D2–D4): checkpoints each WAL, copies `db` + `-wal` +
+What it does (design D2–D4, D9, D10): checkpoints each WAL, copies `db` + `-wal` +
 `-shm` to the per-service volume, verifies with `PRAGMA integrity_check` and
 per-table row counts, copies edge-service's high-water mark `edge.db.hwm`
 beside `edge.db` when the node has one, re-owns everything to the image user in
-`scripts/image-user.env` (`10001:10001`), and only then renames the
-old `edge.db` to `edge.db.migrated` — nothing is deleted. It is idempotent (a
-second run is a no-op) and fails closed: any verification failure, a row count
-it cannot read included, aborts **before** the rename with the source volume
-intact.
+`scripts/image-user.env` (`10001:10001`) — including each destination volume's
+data directory, so SQLite can create `-wal`/`-shm` beside its database — and
+only then renames the old `edge.db` to `edge.db.migrated` — nothing is deleted.
+It is idempotent (a second run is a no-op) and fails closed: any verification
+failure, a row count it cannot read included, aborts **before** the rename with
+the source volume intact.
+
+> **Already migrated with the pre-fix script?** A node migrated before the
+> destination-directory ownership existed (before PR #53) keeps root-owned
+> `_data` directories: the services crash-loop with
+> `attempt to write a readonly database` even though they own the database
+> files. Re-running the script does not repair them — the idempotency check
+> exits before the ownership step. Fix once by hand:
+> `sudo chown 10001:10001 /var/lib/docker/volumes/stardome-sead_<volume>/_data`
+> for each of the four destination volumes (values from
+> `scripts/image-user.env`).
 
 ## 10. Start the stack
 

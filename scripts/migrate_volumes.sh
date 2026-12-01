@@ -9,7 +9,7 @@
 #               without modifying anything.
 #   -h, --help  show usage and exit.
 #
-# Design (openspec/changes/split-volume-per-service/design.md):
+# Design (openspec/changes/archive/2026-11-30-split-volume-per-service/design.md):
 #   D2  the migration RENAMES the old edge.db, never deletes it;
 #   D3  checkpoint each WAL before copying, copy db + -wal + -shm together;
 #   D4  idempotent, verifies before declaring success, `--dry-run` first;
@@ -104,7 +104,7 @@ Migrate the shared stardome-sead_sead_data volume to the per-service volumes
 
 The script never creates and never removes volumes; destination volumes must
 already exist (docker volume create). See the header of this file and
-openspec/changes/split-volume-per-service/design.md for the safety rules.
+openspec/changes/archive/2026-11-30-split-volume-per-service/design.md for the safety rules.
 EOF
 }
 
@@ -203,7 +203,7 @@ print_plan() {
   echo "      PRAGMA integrity_check + per-table row counts on the copy"
   echo "      (a row count that cannot be read aborts the migration)"
   echo "    copy edge.db${HWM_EXT} (high-water mark) beside edge.db when present, verify it byte for byte"
-  echo "  chown ${OWN_UID}:${OWN_GID} on every copied file + sidecars (implemented, task 2.4)"
+  echo "  chown ${OWN_UID}:${OWN_GID} on every copied file + sidecars and on each destination volume's data directory (implemented, task 2.4)"
   echo "  rename ${SRC_VOL}/edge.db -> edge.db.migrated (implemented; D2: rename, never delete)"
   echo "  abort before the rename on any verification failure (task 2.5, D4)"
   echo "  never remove any volume (D8); orphan ${PROJECT}_pin_data is documented, not touched"
@@ -329,10 +329,22 @@ preserve_ownership() {
   # the rename converge. The script already needs root to read the Docker
   # volume tree (preflight du), so a chown failure is fatal; the stat
   # re-check catches a chown that silently does nothing.
+  #
+  # The destination volume's data directory itself is chowned too:
+  # `docker volume create` creates _data root:root 0755, and SQLite must
+  # create -wal/-shm inside the directory holding its database — a service
+  # running as the image user fails with "attempt to write a readonly
+  # database" when the directory is root-owned, even if it owns the
+  # database file (verified on both production edges, 2026-11-30).
   local dest_mp db ext f owner exts
   for db in "${DB_FILES[@]}"; do
     dest_mp="$(volume_mountpoint "${DEST_FOR[$db]}")"
     [ -n "$dest_mp" ] || fail "cannot resolve mountpoint of '${DEST_FOR[$db]}'"
+    chown "${OWN_UID}:${OWN_GID}" "$dest_mp" \
+      || fail "chown ${OWN_UID}:${OWN_GID} on ${DEST_FOR[$db]} data directory failed (this script must run as root)"
+    owner="$(stat -c '%u:%g' "$dest_mp")"
+    [ "$owner" = "${OWN_UID}:${OWN_GID}" ] \
+      || fail "ownership of ${DEST_FOR[$db]} data directory is ${owner}, expected ${OWN_UID}:${OWN_GID}"
     exts=("" -wal -shm)
     [ "$db" = "edge.db" ] && exts+=("$HWM_EXT")
     for ext in "${exts[@]}"; do

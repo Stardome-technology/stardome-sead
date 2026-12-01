@@ -3,7 +3,7 @@
 What `scripts/backup_databases.sh` covers, what it deliberately excludes
 and why, and where the snapshots land. The mechanics live in the script
 (header + `--help`); this document is the human-facing contract around it.
-Design rationale: `openspec/changes/split-volume-per-service/design.md`
+Design rationale: `openspec/changes/archive/2026-11-30-split-volume-per-service/design.md`
 (D5 — exclusion by construction, D6 — host-directory destination).
 
 The per-service volume layout the backup reads from is documented in the
@@ -157,5 +157,6 @@ Constraints that matter for the decision:
   window or coordination with the services.
 
 The matching Open Question in
-`openspec/changes/split-volume-per-service/design.md` stays open and
-cross-references this note.
+`openspec/changes/archive/2026-11-30-split-volume-per-service/design.md` stays
+open (the change is archived; the decision is still pending) and cross-references
+this note.

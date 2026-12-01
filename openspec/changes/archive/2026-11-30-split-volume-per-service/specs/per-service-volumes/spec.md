@@ -47,6 +47,27 @@ SHM files, verify the copy, and only then rename the old files.
 - **THEN** `PRAGMA integrity_check` on the copy returns `ok`
 - **AND** the migration reports failure if it does not
 
+#### Scenario: An unreadable row count is an error
+- **WHEN** a row count cannot be read — the `sqlite3` call fails, or its result is empty or not a number
+- **THEN** the migration treats it as a verification failure and aborts before the rename
+- **AND** it never compares two empty counts as equal
+
+#### Scenario: The high-water mark moves with edge.db
+- **WHEN** the source volume holds `edge.db.hwm`
+- **THEN** the migration copies it beside `edge.db` on the edge volume, byte-identical, owned by the
+  image user
+- **AND** the original stays in the source volume
+
+#### Scenario: A source without a high-water mark migrates unchanged
+- **WHEN** the source volume has no `edge.db.hwm`
+- **THEN** the migration succeeds without creating one
+
+#### Scenario: Copied files and destination directories are writable by the image user
+- **WHEN** the migration finishes copying
+- **THEN** every copied file and each destination volume's data directory is owned by the image user
+  from `scripts/image-user.env`
+- **AND** services running as that user can create `-wal`/`-shm` beside their database
+
 #### Scenario: Old files are renamed, not deleted
 - **WHEN** the migration completes successfully
 - **THEN** the old `edge.db` in the shared volume is renamed, not removed
@@ -88,12 +109,25 @@ the edge key, and SHALL warn against `docker compose down -v`.
 - **THEN** it states that a lost or stale `edge.db` requires an edge key rotation
 - **AND** it warns that `docker compose down -v` destroys data volumes
 
-### Requirement: The update runbook reconciles local changes first
+### Requirement: The update runbook verifies the working tree and stops the stack once
 
-The update procedure SHALL begin by reconciling any uncommitted local compose modifications before
-pulling, so the pull does not conflict.
+The update procedure SHALL begin by verifying the working tree before pulling, and SHALL stop the
+stack with `docker compose down` (never `-v`) so the network changes are applied, keeping the node
+down for the whole update.
 
 #### Scenario: Local changes are handled before pull
 - **WHEN** an operator follows the update runbook on a node with local compose modifications
-- **THEN** the first step reconciles or discards those modifications
+- **THEN** the first step verifies them against `origin/main` and stops if they differ
 - **AND** the pull succeeds
+
+#### Scenario: The stack is stopped with down, never -v
+- **WHEN** the runbook stops the stack
+- **THEN** it uses `docker compose down`, which removes containers and networks but keeps every
+  volume
+- **AND** the runbook states that `down -v` is never used on a deployed node
+
+#### Scenario: Owners change before the volume migration
+- **WHEN** a node needs both the ownership migration and the volume migration
+- **THEN** the ownership migration runs first, in the same stop, while the data is still on
+  `sead_data`
+- **AND** the volume migration runs after it, before `up`
