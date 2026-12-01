@@ -8,7 +8,7 @@
 #               without writing anything.
 #   -h, --help  show usage and exit.
 #
-# Design (openspec/changes/split-volume-per-service/design.md):
+# Design (openspec/changes/archive/2026-11-30-split-volume-per-service/design.md):
 #   D5  the backup EXCLUDES edge.db by construction: the script enumerates
 #       the databases it backs up from an explicit list and NEVER globs
 #       *.db, so edge.db cannot be swept in by accident and a future new
@@ -110,7 +110,7 @@ Databases are read from their per-service volumes (sead_core_data,
 sourcedata_data, pin_data). Destination: a timestamped subdirectory of
 /var/backups/sead (host dir; override the root with BACKUP_ROOT=...).
 See the header of this file and
-openspec/changes/split-volume-per-service/design.md for the safety rules.
+openspec/changes/archive/2026-11-30-split-volume-per-service/design.md for the safety rules.
 EOF
 }
 

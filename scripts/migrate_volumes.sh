@@ -9,7 +9,7 @@
 #               without modifying anything.
 #   -h, --help  show usage and exit.
 #
-# Design (openspec/changes/split-volume-per-service/design.md):
+# Design (openspec/changes/archive/2026-11-30-split-volume-per-service/design.md):
 #   D2  the migration RENAMES the old edge.db, never deletes it;
 #   D3  checkpoint each WAL before copying, copy db + -wal + -shm together;
 #   D4  idempotent, verifies before declaring success, `--dry-run` first;
@@ -104,7 +104,7 @@ Migrate the shared stardome-sead_sead_data volume to the per-service volumes
 
 The script never creates and never removes volumes; destination volumes must
 already exist (docker volume create). See the header of this file and
-openspec/changes/split-volume-per-service/design.md for the safety rules.
+openspec/changes/archive/2026-11-30-split-volume-per-service/design.md for the safety rules.
 EOF
 }
 

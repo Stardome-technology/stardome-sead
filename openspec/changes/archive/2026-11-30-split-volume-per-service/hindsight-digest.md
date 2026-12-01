@@ -72,6 +72,6 @@ state, correctly left absent, never fabricated (D9).
 - **Empty-string equality is a silent verifier killer.** Any shell-based
   row-count comparison must check exit status and numeric-ness, not just
   string equality.
-- The close-out card (kanban t_3e7eddbc) held correctly until the follow-up PR
-  merged and both edges migrated with evidence — the evidence comments in
-  `tasks.md` made the archive trivial.
+- The close-out gate held correctly until the follow-up PR merged and both
+  edges migrated with evidence — the evidence comments in `tasks.md` made the
+  archive trivial.
