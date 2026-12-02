@@ -88,18 +88,23 @@ services:
     # The three keys come from host files as Compose secrets (top-level
     # `secrets:` below), mounted under /run/secrets/ and passed by path, so no
     # key appears in the container's command, arguments or environment.
+    # token-signing-key cutover (sead_v1.4.0): edge-service mints per-pin auth
+    # tokens with a PER-EDGE token key; the org root private key no longer
+    # reaches the edge, and the org public key's only consumer (the org signer
+    # constructor) is gone — both org secrets are dropped.
     secrets:
       - edge_signing_key
-      - org_signing_key
-      - org_public_key
+      - token_signing_key
+      - token_public_key
     environment:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - SERVICE_NAME=edge-service
       # ── Identity vars — org key rotation ─────────────────────────────────
       # These are the identity vars consumed by edge-service and gossip-node
       # below. On an org key rotation (docs/org-key-rotation.md) these change:
-      #   the files EDGE_ORG_SIGNING_KEY_FILE / EDGE_ORG_PUBLIC_KEY_FILE
-      #                          name: new org XMSS keypair
+      #   the org key itself (registered on-chain via gen-bootstrap); the edge
+      #   no longer holds the org key files after the token-key cutover —
+      #   see README "Token-key cutover"
       #   EDGE_ORG_ID            unchanged for a same-org_id rotation; new id
       #                          only in the distinct-org variant
       #   EDGE_ID / the file EDGE_SIGNING_KEY_FILE names  only if the edge key
@@ -136,8 +141,8 @@ services:
               "--org-id", "${EDGE_ORG_ID:?}",
               "--edge-id", "${EDGE_ID:?}",
               "--signing-key-file", "/run/secrets/edge_signing_key",
-              "--org-signing-key-file", "/run/secrets/org_signing_key",
-              "--org-public-key-file", "/run/secrets/org_public_key",
+              "--token-signing-key-file", "/run/secrets/token_signing_key",
+              "--token-public-key-file", "/run/secrets/token_public_key",
               "--token-ttl", "${EDGE_TOKEN_TTL:-300}",
               "--pin-service-url", "${EDGE_PIN_SERVICE_URL:-pin-service:50056}",
               "--sead-core-url", "sead-core:50051",
@@ -385,10 +390,10 @@ volumes:
 secrets:
   edge_signing_key:
     file: ${EDGE_SIGNING_KEY_FILE:?}
-  org_signing_key:
-    file: ${EDGE_ORG_SIGNING_KEY_FILE:?}
-  org_public_key:
-    file: ${EDGE_ORG_PUBLIC_KEY_FILE:?}
+  token_signing_key:
+    file: ${EDGE_TOKEN_SIGNING_KEY_FILE:?}
+  token_public_key:
+    file: ${EDGE_TOKEN_PUBLIC_KEY_FILE:?}
 
 # `public` keeps the Docker name `sead-network`, which this stack's network had
 # before the split, so a Compose project that attaches to `sead-network` as an
