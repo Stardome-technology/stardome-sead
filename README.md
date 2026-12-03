@@ -214,6 +214,9 @@ another's volume:
   for updating a deployed node — verify the working tree, pull, `down`,
   create volumes, change owners, migrate, `up -d`, verify — is
   [docs/update-runbook.md](docs/update-runbook.md).
+- A node whose host, disk or `edge_data` volume is lost is replaced by a new
+  node with a new edge key, never by restoring `edge.db`:
+  [docs/replace-lost-node-runbook.md](docs/replace-lost-node-runbook.md).
 
 ### Configure
 
