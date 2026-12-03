@@ -261,6 +261,9 @@ another's volume:
 - A node retired for good is revoked on every node first, and only then
   stopped and its volumes and key files deleted:
   [docs/remove-node-runbook.md](docs/remove-node-runbook.md).
+- A node whose host, disk or `edge_data` volume is lost is replaced by a new
+  node with a new edge key, never by restoring `edge.db`:
+  [docs/replace-lost-node-runbook.md](docs/replace-lost-node-runbook.md).
 
 ### Configure
 
