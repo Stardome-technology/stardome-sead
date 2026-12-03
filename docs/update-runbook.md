@@ -1,4 +1,187 @@
-# Edge Node Update Runbook — Shared Volume → Per-Service Volumes
+# Edge Node Update Runbook
+
+This runbook holds two procedures for an **already-deployed edge node**.
+Which one a node follows depends on its volumes:
+
+- **[Update to new image digests](#update-to-new-image-digests):** the routine
+  update, for a node whose databases are on the per-service volumes
+  (`sead_core_data`, `edge_data`, `pin_data`, `sourcedata_data`). The stack
+  keeps running until the last step, which recreates only the services whose
+  image changed.
+- **[One-off: shared volume → per-service volumes](#one-off-shared-volume--per-service-volumes):**
+  a node still on the old shared `stardome-sead_sead_data` volume follows
+  this once, instead of the routine update. Afterwards, it follows the
+  routine update.
+
+To tell which applies, run `docker volume ls --filter name=stardome-sead_`. A
+node that lists `stardome-sead_sead_core_data`, `stardome-sead_pin_data` and
+`stardome-sead_sourcedata_data` is on the per-service volumes. A node that
+lists only `stardome-sead_sead_data` still needs the one-off migration.
+
+## Update to new image digests
+
+`compose.production.yaml` pins every image by digest, so a node runs the same
+build until a new commit changes a digest. This procedure moves a node to the
+digests a newer commit of this repository pins, and checks that no database
+lost a row. It doesn't stop the stack first: `docker compose up -d` recreates
+only the services whose image or configuration changed.
+
+The sequence is: **backup → record the starting point → count rows → pull →
+`up -d --wait` → verify.**
+
+### Prerequisites
+
+- Docker with the Compose plugin, and the `sqlite3` CLI on the host.
+- Commands run from the deployment clone, such as `~/stardome-sead`, with the
+  compose pair `compose.yaml` + `compose.production.yaml` (`.env` sets
+  `COMPOSE_FILE`, as in the README). Steps that read the Docker volume tree
+  need root, so they use `sudo`.
+- The node is on the per-service volumes. `scripts/backup_databases.sh`
+  refuses to run otherwise, and the node follows the one-off migration
+  instead.
+- The working tree is clean before the pull: step 1 of the one-off migration,
+  [Verify the working tree before pulling](#1-verify-the-working-tree-before-pulling),
+  explains the stale dirty flag that nodes may carry on the compose files, and
+  how to clear it.
+
+> **Node not yet enrolled?** Until enrollment, edge-service doesn't run, and
+> the gateway reports `degraded`. On gateway `0.1.0`, `/app/gateway healthcheck`
+> fails on `degraded`, so the gateway turns unhealthy, `up -d --wait` fails, and
+> gossip-node, which waits for a healthy gateway, never starts. A node not yet
+> enrolled therefore keeps edge-service out of the backends the gateway
+> checks, with this line in `.env`:
+>
+> ```bash
+> GATEWAY_HEALTH_BACKENDS=sead-core,storage,source-data
+> ```
+>
+> Keep the line through the update. Remove it once the node is enrolled and
+> edge-service runs, so the gateway checks edge-service again.
+
+### 1. Back up the databases
+
+```bash
+sudo scripts/backup_databases.sh --dry-run   # pre-flight + plan, writes nothing
+sudo scripts/backup_databases.sh
+```
+
+The script snapshots `sead.db`, `sourcedata.db` and `pin-service.db` while the
+stack runs, verifies each copy, and prints its destination,
+`/var/backups/sead/<UTC timestamp>` by default
+([backup-runbook.md](backup-runbook.md)). It never copies `edge.db`. On a
+node that has never pinned, it skips `pin-service.db`, which pin-service
+creates on its first pin, and says so. Keep the
+destination in a variable: the next steps write beside the snapshots, so one
+folder holds everything this update needs to roll back from.
+
+```bash
+BACKUP=/var/backups/sead/<UTC timestamp>   # the destination the script printed
+```
+
+### 2. Record the starting point
+
+Record the commit and the image references the node runs before the update:
+
+```bash
+git rev-parse HEAD | sudo tee "$BACKUP/pre-update-commit"
+docker compose config --images | sudo tee "$BACKUP/pre-update-images"
+```
+
+After the update, `$BACKUP` holds:
+
+| File | Holds |
+|------|-------|
+| `sead.db`, `sourcedata.db`, `pin-service.db` | the pre-update snapshots, from step 1; `pin-service.db` once pin-service has created it |
+| `pre-update-commit` | the commit the node ran before the update |
+| `pre-update-images` | the image references, with digests, that commit pins |
+| `row-counts-before`, `row-counts-after` | each table's row count before and after, from steps 3 and 6 |
+
+### 3. Count every table's rows
+
+Define this function in the shell for the rest of the procedure. It prints one
+line per table, `<database> <table> <rows>`, for each of the four databases,
+`edge.db` included, and opens each one read-only:
+
+```bash
+row_counts() {
+  for entry in sead_core_data/sead.db edge_data/edge.db pin_data/pin-service.db sourcedata_data/sourcedata.db; do
+    vol=stardome-sead_${entry%%/*}; f=${entry##*/}
+    db="$(docker volume inspect -f '{{ .Mountpoint }}' "$vol")/$f"
+    if ! sudo test -s "$db"; then echo "$f - absent"; continue; fi
+    for t in $(sudo sqlite3 -readonly "$db" "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"); do
+      echo "$f $t $(sudo sqlite3 -readonly "$db" "SELECT count(*) FROM \"$t\";")"
+    done
+  done
+}
+row_counts | sudo tee "$BACKUP/row-counts-before"
+```
+
+A node not yet enrolled has no `edge.db`, and prints `edge.db - absent`.
+
+### 4. Pull the new commit and its images
+
+```bash
+git pull --ff-only
+git diff "$(cat "$BACKUP/pre-update-commit")" -- compose.production.yaml   # the digests that change
+docker compose pull
+```
+
+The `pull` fetches the new digests while the stack still runs, so a registry or
+network failure shows here, before any service restarts. If `git pull` stops
+on local changes, go back to the working-tree check in the prerequisites; never
+`git clean`, since `keys/` holds the edge signing key.
+
+### 5. Recreate the services
+
+```bash
+docker compose up -d --wait --wait-timeout 300
+```
+
+Compose recreates each service whose image changed, in dependency order, and
+waits up to 5 minutes for every service it runs to be healthy, or running for
+gossip-node, which has no health check. It exits non-zero when one isn't. Use
+`up -d`, never `down` first: no step here needs the stack's networks or
+containers removed, and **never `docker compose down -v`**, which deletes the
+project's volumes with their databases.
+
+### 6. Verify
+
+- **Services healthy:** `docker compose ps` shows every service the node runs
+  `healthy`, and gossip-node `running`: sead-core, pin-service,
+  source-data-service, the gateway and gossip-node, plus edge-service on an
+  enrolled node.
+- **Running the new digests:** `docker compose config --images` matches the
+  digests `compose.production.yaml` now pins.
+- **No table lost a row:**
+
+  ```bash
+  row_counts | sudo tee "$BACKUP/row-counts-after" >/dev/null
+  diff "$BACKUP/row-counts-before" "$BACKUP/row-counts-after"
+  awk 'NR == FNR { if ($2 != "-") before[$1 " " $2] = $3; next }
+       { after[$1 " " $2] = $3 }
+       END { lost = 0
+             for (t in before)
+               if (!(t in after) || after[t] + 0 < before[t] + 0) {
+                 print "LOST: " t " " before[t] " -> " ((t in after) ? after[t] : "missing"); lost = 1 }
+             if (!lost) print "no table lost a row"
+             exit lost }' "$BACKUP/row-counts-before" "$BACKUP/row-counts-after"
+  ```
+
+  `diff` shows every change; the `awk` check fails only on a loss. On a node
+  that took no writes during the update, every table from before has the
+  same count after. Two differences are expected and not a loss: a node that
+  kept taking events shows more rows, and a new version may add tables
+  through its schema migration, which `diff` shows as added lines. A `LOST:`
+  line, for a table with fewer rows or one that is gone, means the update lost
+  data: stop, and don't take further writes until it is understood.
+
+  The update reads `edge.db` but never writes or copies it, so its row counts
+  and its key index carry on as before.
+
+If a service doesn't turn healthy within 5 minutes, or a table lost rows, the
+pre-update commit, images and snapshots are all in `$BACKUP`.
+
+## One-off: shared volume → per-service volumes
 
 Manual update procedure for an **already-deployed edge node**: it moves the
 databases off the old shared `stardome-sead_sead_data` volume onto the
@@ -19,7 +202,7 @@ The sequence is: **verify working tree → verify keys → pull → `down` → s
 create volumes → change owners → migrate → `up -d` → verify.** The stack stays
 down from step 5 to step 10, so the node is stopped once for the whole update.
 
-## Prerequisites
+### Prerequisites
 
 - Docker + Docker Compose plugin, and the `sqlite3` CLI on the host (the
   migration script checkpoints and verifies with it).
@@ -29,7 +212,7 @@ down from step 5 to step 10, so the node is stopped once for the whole update.
 - The compose pair in use is `compose.yaml` + `compose.production.yaml`
   (`.env` sets `COMPOSE_FILE`), same as the README.
 
-## 1. Verify the working tree before pulling
+### 1. Verify the working tree before pulling
 
 Nodes carry a stale dirty flag on the compose files (`M compose.yaml`,
 `M compose.production.yaml`) that is **not** local work — the content is
@@ -59,7 +242,7 @@ Two related facts:
   key. Never run `git clean` here.
 - Do **not** touch `compose.relay.yaml`; this change does not involve it.
 
-## 2. Confirm the key files exist
+### 2. Confirm the key files exist
 
 The secrets prerequisite is already satisfied on deployed nodes — verify it,
 do not re-create it:
@@ -73,7 +256,7 @@ Expect mode `0400`, owned `10001:10001` (the image user in
 `EDGE_SIGNING_KEY_FILE`, `EDGE_ORG_SIGNING_KEY_FILE` and
 `EDGE_ORG_PUBLIC_KEY_FILE` at those files.
 
-## 3. Pull
+### 3. Pull
 
 ```bash
 git pull
@@ -87,7 +270,7 @@ digests the new commit pins while the stack is still up, so a registry or
 network failure shows here, before step 5 stops anything, and the stop lasts
 only as long as the migration.
 
-## 4. Record the pre-update edge key index
+### 4. Record the pre-update edge key index
 
 `edge.db` is key material: losing it or restoring a stale copy is a
 **key-rotation event**, so the post-migration check needs a baseline. While
@@ -100,7 +283,7 @@ sudo sqlite3 "$(docker volume inspect -f '{{ .Mountpoint }}' stardome-sead_sead_
 
 Save the output.
 
-## 5. Stop the stack
+### 5. Stop the stack
 
 ```bash
 docker compose down
@@ -119,7 +302,7 @@ every database in them. `edge_data` survives `-v` only because it is external,
 but there is no routine operation that needs `-v`. The migration's pre-flight
 requires only that no project containers are running.
 
-## 6. Snapshot the old shared volume (backup before migrate)
+### 6. Snapshot the old shared volume (backup before migrate)
 
 `scripts/backup_databases.sh` reads the **per-service** volumes and fails
 closed before the migration (a stale shared copy is not a valid backup source
@@ -138,7 +321,7 @@ snapshot as key material (mode `0400`, restricted access). After this node has
 signed anything newer, **never restore `edge.db` from it** — that is a
 key-rotation event, not a recovery step.
 
-## 7. Create the destination volumes
+### 7. Create the destination volumes
 
 The migration script never creates (or removes) volumes; all four
 destinations must exist first:
@@ -155,7 +338,7 @@ lab edges it already exists as a **stale orphan** holding a 0-byte
 `pin-service.db`. That is expected — the migration overwrites it with the real
 database. The 0-byte file must never be used as a restore source.
 
-## 8. Change the file owners (nodes still on images before `v0.1.0`)
+### 8. Change the file owners (nodes still on images before `v0.1.0`)
 
 When the node's files are still owned by the users of the images before
 `v0.1.0` (uid `100`, or root), change their owners now, **before** the volume
@@ -168,7 +351,7 @@ files the image user already owns and sets the same owner on every copy.
 A node whose files `10001` already owns needs nothing here: the `--dry-run`
 prints no `would chown` line, and a real run changes nothing.
 
-## 9. Run the migration
+### 9. Run the migration
 
 ```bash
 sudo scripts/migrate_volumes.sh --dry-run   # pre-flight + plan, touches nothing
@@ -196,7 +379,7 @@ the source volume intact.
 > for each of the four destination volumes (values from
 > `scripts/image-user.env`).
 
-## 10. Start the stack
+### 10. Start the stack
 
 ```bash
 docker compose up -d
@@ -207,7 +390,7 @@ If `up` fails with `external volume "stardome-sead_edge_data" not found`, step
 edge sign from index 0 and reuse spent XMSS leaves. Create the volume, never
 paper over the error.
 
-## 11. Verify
+### 11. Verify
 
 - **Services healthy:** `docker compose ps` shows the stack up and healthy
   (edge-service, sead-core, pin-service, source-data-service, gateway,
@@ -236,7 +419,7 @@ paper over the error.
   removed. It is the only recovery path — leave it in place until everything
   above has been verified for a while.
 
-## 12. After the update
+### 12. After the update
 
 - **Routine backups** now use the script: `scripts/backup_databases.sh`
   checkpoints and snapshots `sead.db`, `sourcedata.db` and `pin-service.db`
@@ -251,7 +434,7 @@ paper over the error.
   by hand with `docker volume rm <name>` — operator's discretion, never part
   of the runbook's required steps.
 
-## Rollback
+### Rollback
 
 - **Migration aborted:** nothing was renamed; the source volume is intact. Fix
   the reported problem and re-run, or revert the compose files to the previous

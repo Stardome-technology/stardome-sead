@@ -58,6 +58,13 @@ The script also **fails closed** rather than backing up something dubious:
   not run on this node; it will not fall back to the old shared
   `sead_data` volume — a stale shared copy is not a valid source).
 - 0-byte database → refuses (the documented orphan state, design D8).
+- One exception: pin-service creates `pin-service.db` on its first pin, not
+  at startup, so a node that has never pinned, such as one not yet
+  enrolled, has an empty `pin_data` volume. When `pin_data` holds no
+  `pin-service.db` and the old shared `sead_data` volume holds no non-empty
+  one waiting to be migrated, the script skips `pin-service.db`, says so,
+  and backs up the other two. A `pin-service.db` found only on `sead_data`
+  still means the migration hasn't run, and the script refuses.
 - Checkpoint hard error, failed/0-byte snapshot, or `integrity_check`
   anything but `ok` → aborts with non-zero exit, the unverified partial
   copy is removed, the source is left untouched.
@@ -104,8 +111,12 @@ invocation is manual for now — see
 
 Before the volume migration has run on a node, this script cannot be used
 (it reads per-service volumes and fails closed) — the pre-migration
-snapshot is the manual copy in
-[update-runbook.md](update-runbook.md) step 6.
+snapshot is the manual copy in step 6 of the one-off migration,
+[Snapshot the old shared volume](update-runbook.md#6-snapshot-the-old-shared-volume-backup-before-migrate).
+
+The routine update to new image digests runs this script as its first step,
+and keeps the update's starting point and row counts beside the snapshots:
+[Update to new image digests](update-runbook.md#update-to-new-image-digests).
 
 ## Restoring a covered database
 
