@@ -66,8 +66,11 @@ are in [docs/setup-vps.md, "Network exposure"](docs/setup-vps.md#2-network-expos
 ## Step 1 — Generate keys
 
 Run on a **secure, offline laptop**. The org signing key is the root of
-trust — never store it on a server, never commit it to git, never
-transmit it over the network.
+trust — never store it on a server other than the org's edge hosts, never
+commit it to git, and never send it anywhere but to those hosts. edge-service signs
+auth tokens with it, so each edge host holds a copy, a deliberate risk that
+[Key files](#key-files) describes, until edge-service signs tokens with a
+per-edge token key instead; from then on the key stays on the offline laptop.
 
 ```bash
 # Pull the keygen image (public, no auth needed)
@@ -143,8 +146,47 @@ Consequences for operations:
 
 ### Prerequisites
 
-- Docker + Docker Compose plugin
+- A host prepared as the
+  [node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook#readme)
+  describes: Docker Engine with the Compose plugin, the firewall, and the
+  gateway's TLS certificate, with its issue and renewal. This guide doesn't
+  repeat those steps.
 - The key values from Step 1
+
+> **Filter the published ports outside UFW.** Docker writes its own iptables
+> rules for `30080` and `31002`, which traffic reaches before UFW's, so UFW
+> alone filters neither. Filter them in your cloud provider's security groups,
+> or in the `DOCKER-USER` chain; see
+> [docs/setup-vps.md, "Exposure postures"](docs/setup-vps.md#23-exposure-postures).
+
+### Install on a fresh host
+
+On a host that meets the prerequisites, in this order:
+
+1. Clone this repository and copy `.env.example` to `.env` in the clone.
+   Leave `COMPOSE_PROFILES` commented out: edge-service starts only after
+   enrollment, in step 7. Uncomment `GATEWAY_HEALTH_BACKENDS` instead, so the
+   gateway's health check leaves edge-service out until then; see the note
+   under [Start](#start).
+2. Fill in `.env` as [Configure](#configure) shows.
+3. Write edge-service's key files as [Key files](#key-files) describes. They
+   hold the org signing key: write them on edge hosts only.
+4. Write the gateway's secrets to files, as
+   [Gateway secrets](#gateway-secrets) describes, including
+   `GATEWAY_METRICS_TOKEN`, so `/metrics` answers only with the token.
+5. Put the gateway's certificate and key in `./secrets/` as `server.crt` and
+   `server.key`, the key owned by `10001` at mode `0600` on native Docker
+   Engine on Linux ([Container hardening](#container-hardening)). The gateway
+   terminates TLS itself on `30080`, and the Compose files add no TLS front;
+   see the "Gateway TLS" note under [Start](#start) and
+   [docs/setup-vps.md, "Reference configuration"](docs/setup-vps.md#21-reference-configuration).
+6. Create the `edge_data` volume, start the stack and check it, as
+   [Start](#start) describes. Every service it starts reports healthy, and
+   gossip-node, which has no health check, runs; edge-service is not started
+   yet.
+7. Enroll the org and the edge as [Step 3](#step-3--bootstrap-genesis)
+   describes. It ends by setting `COMPOSE_PROFILES=edge` in `.env` and
+   starting edge-service ([3d](#3d--bring-up-edge-service)).
 
 ### Compose files
 
@@ -288,13 +330,6 @@ environment, so `docker inspect` of edge-service shows none.
   without its keys, since Compose no longer passes the inline `--signing-key`,
   `--org-signing-key` and `--org-public-key` flags it would fall back to.
 
-> **Closed with gateway `v0.1.0`:** the gateway now accepts the Docker `_FILE`
-> convention for `SEAD_AUTH_SECRET`, `GATEWAY_EDGE_TOKENS`, `GATEWAY_PEER_TOKEN`
-> and `GATEWAY_METRICS_TOKEN` (set `*_FILE` to a container path; `./secrets/` is
-> bind-mounted at `/etc/gateway/certs:ro`, and an unreadable file fails the
-> gateway at startup rather than falling back). Set the `*_FILE` variables
-> instead of the inline ones to keep the secrets out of `docker inspect`.
-
 > **The org signing key on the host is a deliberate risk.** edge-service signs
 > pin and auth tokens with the org secret key, so every edge host of an org
 > holds it, and anyone who takes it from one host can sign as the org. Three
@@ -389,6 +424,53 @@ environment, so `docker inspect` of edge-service shows none.
 > bypass**: every foreign event still passes sead-core's normal
 > signature-verification path. Genuinely invalid events are rejected and
 > dropped, never retried.
+
+### Gateway secrets
+
+From `v0.1.0`, the gateway reads each of its secrets from a file when its
+`*_FILE` variable is set: `SEAD_AUTH_SECRET_FILE`, `GATEWAY_METRICS_TOKEN_FILE`,
+`GATEWAY_EDGE_TOKENS_FILE` and `GATEWAY_PEER_TOKEN_FILE`. Set them instead of
+the inline variables, so no secret shows in `docker inspect` of the gateway.
+
+- **Location.** Write each file under `./secrets/`, which Compose mounts
+  read-only at `/etc/gateway/certs`, and set its variable to the container
+  path, such as `/etc/gateway/certs/sead_auth_secret`. A `*_FILE` variable wins
+  over its inline one, and with its file unreadable the gateway fails at
+  start rather than falling back.
+- **Owner and mode.** The gateway runs as `sead`, uid and gid `10001`. On
+  native Docker Engine on Linux, each file is owned by `10001:10001` at mode
+  `0400`; on Docker Desktop, by you, at mode `0400`, as for
+  [Key files](#key-files).
+- **`GATEWAY_METRICS_TOKEN`.** Set it on every node. Without it, with gateway
+  authentication on, `/metrics` answers `404`; with it, `/metrics` answers
+  only a request that sends it as `Authorization: Bearer <token>`, and `401`
+  to any other; see
+  [docs/setup-vps.md, "`/metrics`"](docs/setup-vps.md#25-metrics).
+
+For a new node, generate the two secrets every node needs, then set their
+variables in `.env` and empty the inline `SEAD_AUTH_SECRET` there:
+
+```bash
+mkdir -p secrets
+openssl rand -hex 32 > secrets/sead_auth_secret
+openssl rand -hex 32 > secrets/gateway_metrics_token
+# Native Docker Engine on Linux:
+sudo chown 10001:10001 secrets/sead_auth_secret secrets/gateway_metrics_token
+sudo chmod 0400 secrets/sead_auth_secret secrets/gateway_metrics_token
+# Docker Desktop:
+# chmod 0400 secrets/sead_auth_secret secrets/gateway_metrics_token
+```
+
+```bash
+# .env
+SEAD_AUTH_SECRET=
+SEAD_AUTH_SECRET_FILE=/etc/gateway/certs/sead_auth_secret
+GATEWAY_METRICS_TOKEN_FILE=/etc/gateway/certs/gateway_metrics_token
+```
+
+The `curl` examples in this guide read the secret from `$SEAD_AUTH_SECRET` in
+your shell: set it from the file, such as
+`SEAD_AUTH_SECRET="$(sudo cat secrets/sead_auth_secret)"`.
 
 ### Gossip identity key
 
@@ -687,24 +769,49 @@ Start the stack:
 
 ```bash
 docker compose -f compose.yaml -f compose.production.yaml pull
-docker compose -f compose.yaml -f compose.production.yaml up -d
+docker compose -f compose.yaml -f compose.production.yaml up -d --wait
 
 # Verify the gateway is up (TLS on by default; -k for self-signed)
 curl -k https://localhost:30080/health
 ```
+
+`--wait` returns once every service it started is healthy, or running for
+gossip-node, which has no health check, and fails if one isn't within its
+health check's retries. Then check the node's exposure:
+
+```bash
+# The only published ports are 30080 and 31002
+docker compose -f compose.yaml -f compose.production.yaml ps --format '{{.Service}}: {{.Ports}}'
+
+# /metrics without the token: 404, or 401 with GATEWAY_METRICS_TOKEN set
+curl -k -s -o /dev/null -w '%{http_code}\n' https://localhost:30080/metrics
+```
+
+From a machine outside the host's network, only `30080` and `31002` of the
+stack's ports answer.
 
 > **On a fresh node (or after `down -v`) `up -d` doesn't start `edge-service`
 > — expected.** `edge-service` is in the `edge` profile, since it fails-fast
 > until its `edge_authorization` is resolvable in sead-core, so it won't emit
 > commits with empty `dependency_refs[94]`. Enrollment (POST org-genesis /
 > edge-authorization) goes through the **gateway → sead-core** path and does
-> not need edge-service, so the gateway does not wait on it. `/health` will
-> show `3 healthy / 1 unhealthy` (edge-service) until you enroll — follow
-> [Step 3](#step-3--bootstrap-genesis) and it will be brought up at the end.
+> not need edge-service, so the gateway does not wait on it. Follow
+> [Step 3](#step-3--bootstrap-genesis) and edge-service is brought up at the
+> end.
 >
-> After the org is enrolled, set `COMPOSE_PROFILES=edge` in `.env`:
-> `edge-service` then resolves its authorization from sead-core at startup,
-> and ordinary `up -d` / `down` cycles include it.
+> **Until then, leave edge-service out of the gateway's health check.** The
+> gateway's container health check fails while its `/health` reports
+> `degraded`, which it does whenever a backend in `GATEWAY_HEALTH_BACKENDS` is
+> down. With the default list, which includes edge-service, the gateway turns
+> unhealthy on a fresh node, gossip-node, which waits for a healthy gateway,
+> never starts, and `up -d --wait` fails. So before enrollment set
+> `GATEWAY_HEALTH_BACKENDS=sead-core,storage,source-data` in `.env`, as
+> `.env.example` shows; `/health` then reports `healthy` with 3 services.
+>
+> After the org is enrolled, set `COMPOSE_PROFILES=edge` in `.env` and remove
+> the `GATEWAY_HEALTH_BACKENDS` line: `edge-service` then resolves its
+> authorization from sead-core at startup, the gateway checks it again, and
+> ordinary `up -d` / `down` cycles include it.
 
 > **⚠️ About `-k` in the curl examples below.** The `-k` flag disables TLS
 > certificate verification. It is used throughout this guide because the
@@ -922,8 +1029,9 @@ Confirm the stack is up and note the baseline health — on a fresh node
 
 ```bash
 curl -k https://localhost:30080/health
-# Expected on a fresh node: total_services=4, healthy=3, unhealthy=1
-# (unhealthy = edge-service, which starts only after 3c enrolls the edge).
+# Expected on a fresh node, with GATEWAY_HEALTH_BACKENDS set as in Start:
+# status=healthy, total_services=3 (edge-service starts only after 3c
+# enrolls the edge, and the health check leaves it out until 3d).
 ```
 
 The `gen-bootstrap` tool can read the attestation file directly from step 3a.
@@ -1173,13 +1281,16 @@ resumes at leaf ≥ 2 instead of reusing the bootstrap leaves. In the merge case
 [docs/bootstrap-genesis.md — Seed the org key index](docs/bootstrap-genesis.md#seed-the-org-key-index-into-edge-service-bootstrap--seed--first-start).
 
 Enable the `edge` profile in `.env`, so every later `up -d` and `down`
-includes `edge-service`, then start it (it auto-resolves the
+includes `edge-service`, remove the `GATEWAY_HEALTH_BACKENDS` line set for
+the fresh node ([Start](#start)), so the gateway's health check includes
+edge-service again, then start it (it auto-resolves the
 `edge_authorization` event_id from sead-core at startup) and confirm the whole
 stack is healthy:
 
 ```bash
+sed -i.bak '/^GATEWAY_HEALTH_BACKENDS=/d' .env
 echo 'COMPOSE_PROFILES=edge' >> .env
-docker compose -f compose.yaml -f compose.production.yaml up -d
+docker compose -f compose.yaml -f compose.production.yaml up -d --wait
 
 # Expect 4/4 healthy (edge-service now ok)
 curl -k https://localhost:30080/health
