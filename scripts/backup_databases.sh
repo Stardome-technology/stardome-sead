@@ -29,6 +29,14 @@
 # source once services write to the per-service volumes). A 0-byte
 # pin-service.db in pin_data is the documented orphan (D8) and is also
 # refused.
+# One exception: pin-service creates pin-service.db on its first pin, not at
+# startup, so a node that has never pinned, such as one not yet enrolled, has
+# an empty pin_data. When pin_data exists but holds no pin-service.db, and the
+# old shared volume (stardome-sead_sead_data) doesn't hold a non-empty
+# pin-service.db waiting to be migrated, there is nothing to back up yet: the
+# script skips pin-service.db, says so, and backs up the others. A missing
+# pin_data volume, a 0-byte pin-service.db, or one still only on sead_data
+# still fails closed.
 #
 # Status: task 3.1 (skeleton: explicit db list, CLI, pre-flight, --dry-run),
 # task 3.2 (checkpoint + copy + integrity_check on the copy), task 3.3
@@ -72,6 +80,12 @@ declare -A SRC_FOR=(
   [sourcedata.db]="${PROJECT}_sourcedata_data"
   [pin-service.db]="${PROJECT}_pin_data"
 )
+# The old shared volume, checked only to tell a node that has never pinned
+# from one whose pin-service.db still waits for the migration.
+LEGACY_VOLUME="${PROJECT}_sead_data"
+# Databases that pre-flight found not created yet; filled by preflight and
+# skipped by backup_databases. Only pin-service.db can land here.
+SKIPPED=()
 # D6: destination root (host directory, outside the repo and outside
 # Docker's volume tree). Configurable via the BACKUP_ROOT environment
 # variable; each run writes into a timestamped subdirectory of it (3.3).
@@ -107,7 +121,8 @@ restoring a stale edge key index would cause silent XMSS leaf reuse).
   -h, --help  show this help and exit.
 
 Databases are read from their per-service volumes (sead_core_data,
-sourcedata_data, pin_data). Destination: a timestamped subdirectory of
+sourcedata_data, pin_data). pin-service.db is skipped, with a note, while
+pin-service hasn't created it yet, on a node that has never pinned. Destination: a timestamped subdirectory of
 /var/backups/sead (host dir; override the root with BACKUP_ROOT=...).
 See the header of this file and
 openspec/changes/archive/2026-11-30-split-volume-per-service/design.md for the safety rules.
@@ -144,6 +159,20 @@ preflight() {
       || fail "source volume '${vol}' for '${db}' not found; has the migration run on this node (scripts/migrate_volumes.sh)?"
     mp="$(volume_mountpoint "$vol")"
     [ -n "$mp" ] || fail "cannot resolve mountpoint of '${vol}'"
+    if [ "$db" = pin-service.db ] && [ ! -e "${mp}/${db}" ] && [ ! -L "${mp}/${db}" ]; then
+      # pin-service creates its database on its first pin (see the header).
+      local legacy_mp=""
+      if volume_exists "$LEGACY_VOLUME"; then
+        legacy_mp="$(volume_mountpoint "$LEGACY_VOLUME")"
+        [ -n "$legacy_mp" ] || fail "cannot resolve mountpoint of '${LEGACY_VOLUME}'"
+      fi
+      if [ -n "$legacy_mp" ] && [ -s "${legacy_mp}/${db}" ]; then
+        fail "database '${db}' not found in '${vol}' (${mp}) but present in '${LEGACY_VOLUME}'; the migration has not run on this node — refusing to back up an incomplete layout"
+      fi
+      SKIPPED+=("$db")
+      note "pre-flight: '${db}' not created yet in '${vol}' (${mp}); pin-service creates it on its first pin, so there is nothing to back up — skipped"
+      continue
+    fi
     if [ ! -f "${mp}/${db}" ]; then
       fail "database '${db}' not found in '${vol}' (${mp}); the migration has not populated this volume — refusing to back up an incomplete layout"
     fi
@@ -158,6 +187,9 @@ print_plan() {
   note "backup plan (per-service volumes -> host directory ${BACKUP_ROOT}):"
   echo "  databases (explicit list, never a glob — D5): ${DB_FILES[*]}"
   echo "  edge.db is NOT in the list and is never backed up (D5)"
+  if [ "${#SKIPPED[@]}" -gt 0 ]; then
+    echo "  skipped, not created yet: ${SKIPPED[*]}"
+  fi
   echo "  per database (task 3.2, implemented):"
   echo "    PRAGMA wal_checkpoint(TRUNCATE) on the source db (busy tolerated — live stack)"
   echo "    consistent snapshot copy via the SQLite Online Backup API (sqlite3 .backup)"
@@ -309,6 +341,9 @@ backup_databases() {
   local dest db src_mp
   dest="$(resolve_destination)"   # task 3.3 — fails closed if unusable
   for db in "${DB_FILES[@]}"; do
+    case " ${SKIPPED[*]} " in
+      *" ${db} "*) note "skipping '${db}': not created yet (see pre-flight)"; continue ;;
+    esac
     src_mp="$(volume_mountpoint "${SRC_FOR[$db]}")"
     [ -n "$src_mp" ] || fail "cannot resolve mountpoint of '${SRC_FOR[$db]}'"
     note "backing up '${db}': ${SRC_FOR[$db]} -> ${dest}"
