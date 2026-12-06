@@ -215,8 +215,18 @@ those images that runs a proxy filters `/metrics` there, and since a proxy on
 
 ## 3. Deploy the SEAD stack
 
-Follow the standard deployment in the main [`README.md`](../README.md)
-(keys, bootstrap genesis, edge authorization). The only differences for a VPS:
+Prepare the VPS as the
+[node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook#readme)
+describes: Docker Engine with the Compose plugin, the firewall, and the
+gateway's TLS certificate, with its issue and renewal. Filter `30080` and
+`31002` in the cloud provider's security groups or the `DOCKER-USER` chain,
+not in UFW alone, since Docker's rules for published ports bypass UFW
+([2.3](#23-exposure-postures)).
+
+Then follow the install procedure in the main README,
+[Step 2, "Install on a fresh host"](../README.md#install-on-a-fresh-host):
+the `.env`, the key files, the gateway's secrets and certificate, the start
+and the checks, then enrollment. The only differences for a VPS:
 
 ### 3.1 `.env` for the stack
 
@@ -230,8 +240,17 @@ EDGE_ORG_PUBLIC_KEY_FILE=./keys/org_public_key.hex
 GOSSIP_ORG_ID=<org_id_hex>            # same value as EDGE_ORG_ID
 GOSSIP_OBSERVE_ORGS=<other_org_id_hex>,<another_org_id_hex>
 GOSSIP_BOOTSTRAP=/ip4/<peer-ip>/tcp/31002/p2p/<peerid>
-SEAD_AUTH_SECRET=<shared-secret>         # required in production
+GOSSIP_ADVERTISE=/ip4/<VPS-IP>/tcp/31002   # required: the VPS's public IP
+# Gateway secrets as files under ./secrets (see the README, "Gateway secrets")
+SEAD_AUTH_SECRET=
+SEAD_AUTH_SECRET_FILE=/etc/gateway/certs/sead_auth_secret
+GATEWAY_METRICS_TOKEN_FILE=/etc/gateway/certs/gateway_metrics_token
+# Until enrollment only (see the README, "Start"):
+GATEWAY_HEALTH_BACKENDS=sead-core,storage,source-data
 ```
+
+The org signing key file goes only on the org's edge hosts: see the README,
+"Key files", for why edge-service holds it, and its mitigations.
 
 > **`GOSSIP_BOOTSTRAP`** lists the other nodes' libp2p multiaddrs
 > (`/ip4/<ip>/tcp/31002/p2p/<peerid>`); the DHT also discovers peers through
@@ -259,17 +278,29 @@ SEAD_AUTH_SECRET=<shared-secret>         # required in production
 
 ### 3.2 Start
 
+Create the `edge_data` volume, then start the stack and check it as the
+README's [Start](../README.md#start) describes:
+
 ```bash
+docker volume create stardome-sead_edge_data
 docker compose -f compose.yaml -f compose.production.yaml pull
-docker compose -f compose.yaml -f compose.production.yaml up -d
+docker compose -f compose.yaml -f compose.production.yaml up -d --wait
 
 # Verify the gateway is healthy
 curl -k https://localhost:30080/health
+
+# /metrics without the token: 401
+curl -k -s -o /dev/null -w '%{http_code}\n' https://localhost:30080/metrics
 ```
 
+From a machine outside the VPS, check that `30080` and `31002` answer and
+that no other port of the stack does.
+
 edge-service is in the `edge` profile, so this `up -d` leaves it stopped until
-the node is enrolled; enrollment ends by setting `COMPOSE_PROFILES=edge` in
-`.env` (see the README, "3d — Bring up edge-service").
+the node is enrolled ([README, Step 3](../README.md#step-3--bootstrap-genesis));
+enrollment ends by setting `COMPOSE_PROFILES=edge` in `.env`, removing the
+`GATEWAY_HEALTH_BACKENDS` line, and running `up -d --wait` again (see the
+README, "3d — Bring up edge-service").
 
 ---
 
