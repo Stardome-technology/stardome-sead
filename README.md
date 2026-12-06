@@ -239,7 +239,9 @@ another's volume:
   the three project-scoped volumes — `sead_core_data`, `pin_data` and
   `sourcedata_data` — along with every database in them. `edge_data`
   survives `down -v` precisely because it is external, but there is no
-  routine operation that needs `-v`.
+  routine operation that needs `-v`. The one exception is removing a node
+  for good, after every node has accepted its edge revocation:
+  [docs/remove-node-runbook.md](docs/remove-node-runbook.md).
 - `scripts/backup_databases.sh` backs up `sead.db`, `sourcedata.db` and
   `pin-service.db` to a host directory (`BACKUP_ROOT`, default
   `/var/backups/sead`) after a WAL checkpoint and verifies each copy with
@@ -256,6 +258,9 @@ another's volume:
   for updating a deployed node — verify the working tree, pull, `down`,
   create volumes, change owners, migrate, `up -d`, verify — is
   [docs/update-runbook.md](docs/update-runbook.md).
+- A node retired for good is revoked on every node first, and only then
+  stopped and its volumes and key files deleted:
+  [docs/remove-node-runbook.md](docs/remove-node-runbook.md).
 
 ### Configure
 
