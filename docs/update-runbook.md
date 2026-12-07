@@ -7,7 +7,8 @@ Which one a node follows depends on its volumes:
   update, for a node whose databases are on the per-service volumes
   (`sead_core_data`, `edge_data`, `pin_data`, `sourcedata_data`). The stack
   keeps running until the last step, which recreates only the services whose
-  image changed.
+  image changed. To go back to the previous digests afterwards, follow
+  [rollback-runbook.md](rollback-runbook.md).
 - **[One-off: shared volume → per-service volumes](#one-off-shared-volume--per-service-volumes):**
   a node still on the old shared `stardome-sead_sead_data` volume follows
   this once, instead of the routine update. Afterwards, it follows the
@@ -179,7 +180,8 @@ project's volumes with their databases.
   and its key index carry on as before.
 
 If a service doesn't turn healthy within 5 minutes, or a table lost rows, the
-pre-update commit, images and snapshots are all in `$BACKUP`.
+pre-update commit, images and snapshots are all in `$BACKUP`: roll back as
+[rollback-runbook.md](rollback-runbook.md) describes.
 
 ## One-off: shared volume → per-service volumes
 
