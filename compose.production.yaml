@@ -68,7 +68,7 @@ services:
       - /tmp
 
   gossip-node:
-    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:0.1.0@sha256:8d33f556a3d7ec29ce033b379650be86149eaf91a832087010de652395d39865
+    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:1.4.0@sha256:eba4d3ea52206dbb6714afa02b2c0176e603e8e350f791a239a5949ba9389911
     <<: *hardening
     # No `user:`: from v0.1.0 the image runs as 10001:10001, so its identity
     # key on the host, mounted from GOSSIP_IDENTITY_DIR at /data/gossip-keys,
