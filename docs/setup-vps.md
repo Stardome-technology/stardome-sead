@@ -234,9 +234,9 @@ and the checks, then enrollment. The only differences for a VPS:
 EDGE_ORG_ID=<org_id_hex>
 EDGE_ID=<edge_id_hex>
 EDGE_SIGNING_KEY_FILE=./keys/edge_signing_key.hex   # bare-hex key files, mode 0400,
-EDGE_ORG_SIGNING_KEY_FILE=./keys/org_signing_key.hex # owned by 10001:10001 on Linux:
+EDGE_TOKEN_SIGNING_KEY_FILE=./keys/token_signing_key.hex # owned by 10001:10001 on Linux:
                                                      # see the README, "Key files"
-EDGE_ORG_PUBLIC_KEY_FILE=./keys/org_public_key.hex
+EDGE_TOKEN_PUBLIC_KEY_FILE=./keys/token_public_key.hex
 GOSSIP_ORG_ID=<org_id_hex>            # same value as EDGE_ORG_ID
 GOSSIP_OBSERVE_ORGS=<other_org_id_hex>,<another_org_id_hex>
 GOSSIP_BOOTSTRAP=/ip4/<peer-ip>/tcp/31002/p2p/<peerid>

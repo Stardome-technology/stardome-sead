@@ -277,8 +277,8 @@ EDGE_ORG_ID=<org_id_hex>
 EDGE_ID=<edge_id_hex>
 # Paths to the key files, absolute or relative to the clone
 EDGE_SIGNING_KEY_FILE=./keys/edge_signing_key.hex
-EDGE_ORG_SIGNING_KEY_FILE=./keys/org_signing_key.hex
-EDGE_ORG_PUBLIC_KEY_FILE=./keys/org_public_key.hex
+EDGE_TOKEN_SIGNING_KEY_FILE=./keys/token_signing_key.hex
+EDGE_TOKEN_PUBLIC_KEY_FILE=./keys/token_public_key.hex
 # Gateway auth (required in production — see the gateway README)
 SEAD_AUTH_SECRET=<shared-secret>
 # gossip-node (C2 sync observer): this node's own org + orgs it observes.
@@ -300,8 +300,11 @@ environment, so `docker inspect` of edge-service shows none.
 | Variable | The file it names holds |
 |----------|-------------------------|
 | `EDGE_SIGNING_KEY_FILE` | the edge key's `SECRET_KEY` |
-| `EDGE_ORG_SIGNING_KEY_FILE` | the org key's `SECRET_KEY` |
-| `EDGE_ORG_PUBLIC_KEY_FILE` | the org key's `PUBLIC_KEY` |
+| `EDGE_TOKEN_SIGNING_KEY_FILE` | the per-edge token key's `SECRET_KEY` (signs auth tokens) |
+| `EDGE_TOKEN_PUBLIC_KEY_FILE` | the per-edge token key's `PUBLIC_KEY` |
+
+Since the token-key cutover (sead_v1.4.0) the edge holds **no org key** —
+auth tokens are signed by a per-edge token key; see [Token-key cutover](#token-key-cutover-sead_v140).
 
 - **Bare hex.** Each file holds one key as hex on one line: the value alone,
   without its `SECRET_KEY` or `PUBLIC_KEY` label. A trailing newline is fine.
@@ -848,8 +851,8 @@ stack's ports answer.
 | `EDGE_ORG_ID` | edge-service | **†** | — | Organization ID (hex) |
 | `EDGE_ID` | edge-service | **†** | — | Edge device ID (hex) |
 | `EDGE_SIGNING_KEY_FILE` | edge-service | **†** | — | Host path of the file holding the edge XMSS secret key (bare hex); see [Key files](#key-files) |
-| `EDGE_ORG_SIGNING_KEY_FILE` | edge-service | **†** | — | Host path of the file holding the org XMSS secret key, which signs auth tokens (bare hex) |
-| `EDGE_ORG_PUBLIC_KEY_FILE` | edge-service | **†** | — | Host path of the file holding the org XMSS public key (bare hex) |
+| `EDGE_TOKEN_SIGNING_KEY_FILE` | edge-service | **†** | — | Host path of the file holding the per-edge token XMSS secret key, which signs auth tokens (bare hex) |
+| `EDGE_TOKEN_PUBLIC_KEY_FILE` | edge-service | **†** | — | Host path of the file holding the per-edge token XMSS public key (bare hex) |
 | `EDGE_TOKEN_TTL` | edge-service | No | `300` | Auth token TTL in seconds |
 | `EDGE_STORAGE_GATEWAY_URL` | edge-service | No | `storage-gateway:50052` | Storage gateway gRPC target |
 | `EDGE_PIN_SERVICE_URL` | edge-service | No | `pin-service:50056` | Pin service gRPC target — replaces the storage-gateway IPFS pin leg; edge pins via the Go pin service (`sead_rpc.Storage`) |
@@ -1311,6 +1314,45 @@ secure offline laptop) and then **POSTed** to `/events` — full procedure,
 flags table, and the two rotation orderings (new `org_id`: genesis-then-revoke;
 same `org_id`: revoke-then-genesis) are in
 [docs/bootstrap-genesis.md — Key revocation](docs/bootstrap-genesis.md#key-revocation).
+
+### Token-key cutover (sead_v1.4.0)
+
+Since the token-signing-key change, edge-service mints per-pin auth tokens with
+a **per-edge token key** instead of the org root. The org root private key no
+longer lives on the edge (that removal is the security payoff), and the org
+public key is dropped too — its only consumer was the org signer's constructor.
+This stack's compose and `.env.example` are at the **post-cutover** steady
+state: `EDGE_TOKEN_SIGNING_KEY_FILE` (+ public) replace both
+`EDGE_ORG_SIGNING_KEY_FILE` and `EDGE_ORG_PUBLIC_KEY_FILE`.
+
+**Requires edge-service ≥ the sead_v1.4.0 release.** Nodes still running the
+`0.1.0` images must keep the org-key configuration until they upgrade (the old
+binary does not understand the token-key flags).
+
+**There is no edge-side dual-key window.** A v1.4.0 edge-service has **no org
+key flags at all** — they were removed with the org signer, and the binary
+rejects them as unknown options. The compatibility window is **core-side only**:
+a v1.4.0 sead-core still validates `sead_v1.3.0` / org-signed tokens until they
+expire, while edges sign new tokens with their per-edge key. Nothing can be
+re-added on the edge to bridge the two.
+
+Cutover order per edge (ordered, no flag day):
+
+0. **sead-core ≥ v1.4.0 on ALL nodes first** — a v1.3.0 core answers `501` to
+   the `token_signing_key_authorization` event type.
+1. **Mint a fresh token keypair per edge** (`keygen --label edge`, OID
+   `0x12`) — a distinct XMSS tree from the edge DAG key and the org root. The
+   token key lives only on that edge; it never needs to exist on the offline
+   laptop.
+2. **Authorize it offline**: the org tool issues a
+   `token_signing_key_authorization` for the edge's token public key (org root,
+   offline laptop — never mounted on the edge).
+3. **Deploy the v1.4.0 edge-service with the token key only** and verify:
+   ingest, pin, and IPFS `/auth/verify` green on the token shape. The edge holds
+   no org key material at any point in this procedure.
+4. **Confirm the org root is absent** from the edge (`ps` / mount check) and
+   that ingest + `/auth/verify` stay green. This is the payoff, verified
+   hardest.
 
 ---
 
