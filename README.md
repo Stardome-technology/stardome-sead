@@ -1210,8 +1210,14 @@ state: `EDGE_TOKEN_SIGNING_KEY_FILE` (+ public) replace both
 `0.1.0` images must keep the org-key configuration until they upgrade (the old
 binary does not understand the token-key flags).
 
-Cutover order per edge (ordered, no flag day; the dual-key window exists only
-between steps 2 and 4 of one edge's deploy):
+**There is no edge-side dual-key window.** A v1.4.0 edge-service has **no org
+key flags at all** — they were removed with the org signer, and the binary
+rejects them as unknown options. The compatibility window is **core-side only**:
+a v1.4.0 sead-core still validates `sead_v1.3.0` / org-signed tokens until they
+expire, while edges sign new tokens with their per-edge key. Nothing can be
+re-added on the edge to bridge the two.
+
+Cutover order per edge (ordered, no flag day):
 
 0. **sead-core ≥ v1.4.0 on ALL nodes first** — a v1.3.0 core answers `501` to
    the `token_signing_key_authorization` event type.
@@ -1221,12 +1227,13 @@ between steps 2 and 4 of one edge's deploy):
    laptop.
 2. **Authorize it offline**: the org tool issues a
    `token_signing_key_authorization` for the edge's token public key (org root,
-   offline laptop). Deploy the edge with BOTH keys mounted (org vars
-   temporarily re-added).
-3. **Verify** ingest, pin, and IPFS `/auth/verify` green on the token shape.
-4. **Remove the org root from the edge** — drop the org key files and vars,
-   keep only the token vars (this stack's default). Confirm the org root is
-   absent (`ps` / mount check) and ingest + `/auth/verify` stay green.
+   offline laptop — never mounted on the edge).
+3. **Deploy the v1.4.0 edge-service with the token key only** and verify:
+   ingest, pin, and IPFS `/auth/verify` green on the token shape. The edge holds
+   no org key material at any point in this procedure.
+4. **Confirm the org root is absent** from the edge (`ps` / mount check) and
+   that ingest + `/auth/verify` stay green. This is the payoff, verified
+   hardest.
 
 ---
 
