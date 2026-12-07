@@ -250,13 +250,13 @@ The secrets prerequisite is already satisfied on deployed nodes — verify it,
 do not re-create it:
 
 ```bash
-ls -l keys/edge_sign.hex keys/org_sign.hex keys/org_pub.hex
+ls -l keys/edge_sign.hex keys/token_sign.hex keys/token_pub.hex
 ```
 
 Expect mode `0400`, owned `10001:10001` (the image user in
 `scripts/image-user.env`), and `.env` pointing
-`EDGE_SIGNING_KEY_FILE`, `EDGE_ORG_SIGNING_KEY_FILE` and
-`EDGE_ORG_PUBLIC_KEY_FILE` at those files.
+`EDGE_SIGNING_KEY_FILE`, `EDGE_TOKEN_SIGNING_KEY_FILE` and
+`EDGE_TOKEN_PUBLIC_KEY_FILE` at those files.
 
 ### 3. Pull
 

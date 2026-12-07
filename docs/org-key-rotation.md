@@ -226,8 +226,8 @@ Update the node's `.env` (per edge) to the new identity:
 
 | Variable | New value on rotation |
 |---|---|
-| `EDGE_ORG_SIGNING_KEY_FILE` | a file holding the **new** org secret key (bare hex, mode `0400`, owned by `10001:10001` on native Docker Engine on Linux; see the README, "Key files") |
-| `EDGE_ORG_PUBLIC_KEY_FILE` | a file holding the **new** org public key |
+| `EDGE_TOKEN_SIGNING_KEY_FILE` | **unchanged** — after the token-key cutover the edge holds a per-edge token key, not the org key (see README, "Token-key cutover"). On an org-key rotation the token key itself does not change, but its `token_signing_key_authorization` must be **re-minted with the new org key** offline and posted before the edge's tokens keep verifying. |
+| `EDGE_TOKEN_PUBLIC_KEY_FILE` | unchanged (same reason) |
 | `EDGE_ORG_ID` | unchanged for a same-org_id rotation; new org id only in the distinct-org variant |
 | `EDGE_ID` / `EDGE_SIGNING_KEY_FILE` | only if the **edge** key is rotated too |
 | `EDGE_AUTHORIZATION_EVENT_ID` | leave empty (auto-resolved from sead-core) or set to the new `edge_authorization` event id |
