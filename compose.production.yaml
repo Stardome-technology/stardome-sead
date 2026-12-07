@@ -34,7 +34,7 @@ x-hardening: &hardening
 
 services:
   sead-core:
-    image: ghcr.io/stardome-technology/stardome-sead/sead-core:0.1.0@sha256:49bf9b7c2b462de6458a3b3d9280414a2a195eb768a17a9ece8b3b269dab0a17
+    image: ghcr.io/stardome-technology/stardome-sead/sead-core:1.4.0@sha256:9a7a136878f843202aff75f7dd0e57c7ecd9e75b0c296ee7332689b6f733a78a
     <<: *hardening
     tmpfs:
       - /tmp
@@ -50,7 +50,7 @@ services:
       - /tmp
 
   pin-service:
-    image: ghcr.io/stardome-technology/stardome-sead/pin-service:0.1.0@sha256:8b9d0fab7e2f441a05126dafa0b3c9364177e237d46ff49a3c71ad26586263f6
+    image: ghcr.io/stardome-technology/stardome-sead/pin-service:1.4.0@sha256:bf3af727641132ea6adb1b42fcb10762106ae5acc5ec9344f09822def541b815
     <<: *hardening
     # No `user:`: from v0.1.0 the image runs as 10001:10001, like every other
     # service, and writes its CID-tracker SQLite DB into its own `pin_data`
@@ -62,13 +62,13 @@ services:
       - /tmp
 
   source-data-service:
-    image: ghcr.io/stardome-technology/stardome-sead/source-data-service:0.1.0@sha256:777bbca612ab93183b7d8219041530ee68d344dec0632f5b6ee7f24f422c4d6b
+    image: ghcr.io/stardome-technology/stardome-sead/source-data-service:1.4.0@sha256:4edc505000a6f65c2972296816caabbde41961c22f438814d29720ed9424d2d5
     <<: *hardening
     tmpfs:
       - /tmp
 
   gossip-node:
-    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:0.1.0@sha256:8d33f556a3d7ec29ce033b379650be86149eaf91a832087010de652395d39865
+    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:1.4.0@sha256:eba4d3ea52206dbb6714afa02b2c0176e603e8e350f791a239a5949ba9389911
     <<: *hardening
     # No `user:`: from v0.1.0 the image runs as 10001:10001, so its identity
     # key on the host, mounted from GOSSIP_IDENTITY_DIR at /data/gossip-keys,
