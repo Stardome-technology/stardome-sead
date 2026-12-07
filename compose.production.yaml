@@ -34,7 +34,7 @@ x-hardening: &hardening
 
 services:
   sead-core:
-    image: ghcr.io/stardome-technology/stardome-sead/sead-core:0.1.0@sha256:49bf9b7c2b462de6458a3b3d9280414a2a195eb768a17a9ece8b3b269dab0a17
+    image: ghcr.io/stardome-technology/stardome-sead/sead-core:1.4.0@sha256:9a7a136878f843202aff75f7dd0e57c7ecd9e75b0c296ee7332689b6f733a78a
     <<: *hardening
     tmpfs:
       - /tmp
