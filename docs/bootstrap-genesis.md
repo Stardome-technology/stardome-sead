@@ -325,9 +325,9 @@ Start edge-service with `--db` pointing at the seeded `edge.db` (compose:
 
 > **Go-gateway migration:** the standalone `POST /auth/token` HTTP endpoint is
 > **removed** — edge-service is gRPC-only and generates per-pin tokens
-> **internally** during its commit flow (signed by the org key, `payload_hash`-bound)
-> and sends them to storage-gateway's `/pin` over gRPC. There is no public
-> HTTP endpoint to mint an arbitrary org-wide token anymore.
+> **internally** during its commit flow (signed by the edge's **token key**,
+> `payload_hash`-bound) and sends them to storage-gateway's `/pin` over gRPC.
+> There is no public HTTP endpoint to mint an arbitrary org-wide token anymore.
 
 There are two ways to obtain a token:
 
@@ -335,8 +335,12 @@ There are two ways to obtain a token:
 
 This is what production uses. When edge-service commits an artifact, it
 automatically generates a pin token and calls storage-gateway's `/pin` with it.
-You don't mint a token yourself — just ensure the **org signing key** is
-configured in edge-service (the file `EDGE_ORG_SIGNING_KEY_FILE` names). No CLI/HTTP call needed.
+You don't mint a token yourself — just ensure the **per-edge token key** is
+configured in edge-service (the files `EDGE_TOKEN_SIGNING_KEY_FILE` and
+`EDGE_TOKEN_PUBLIC_KEY_FILE` name). No CLI/HTTP call needed.
+
+Since the token-key cutover (`sead_v1.4.0`) the edge holds **no org key** — see
+[Token-key cutover](#token-key-cutover-sead_v140) in the README.
 
 ### Option B — pre-generate an org-wide token with the `gen-token` CLI
 
