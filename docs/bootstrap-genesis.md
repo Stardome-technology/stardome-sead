@@ -294,26 +294,31 @@ index **up** only, never script it against live signer state.
 ### 3. First edge-service start
 
 Start edge-service with `--db` pointing at the seeded `edge.db` (compose:
-`--db /data/edge.db`). Both signers open the same store:
+`--db /data/edge.db`). The **edge key** gets its own `key_index` row, created
+when edge-service first signs a catalog commit (leaf 0 of the edge key).
 
-- The **org signer** resumes from the seeded row: after org-genesis (leaf 0)
-  and edge-authorization (leaf 1), the first org-key signature edge-service
-  produces lands at leaf >= 2 — it is the `replication_endpoint_catalog`
-  (event_type 60, authored via `PostCatalog`) when gossip-node runs,
-  otherwise the first per-pin token in the commit flow.
-- The **edge key** gets its own `key_index` row, created when edge-service
-  first signs a catalog commit (leaf 0 of the edge key).
+> **Before the token-key cutover (`sead_v1.4.0`), the org signer also opened
+> this store.** A pre-cutover edge-service resumed the org signer from the
+> seeded row: after org-genesis (leaf 0) and edge-authorization (leaf 1), its
+> first org-key signature landed at leaf >= 2 — the
+> `replication_endpoint_catalog` (event_type 60, authored via `PostCatalog`)
+> when gossip-node ran, otherwise the first per-pin token in the commit flow.
+> **A v1.4.0 edge-service has no org signer at all** (the org flags were
+> removed with it), so this no longer applies: the edge holds no org key and
+> the seeded org row is never opened. The org root stays on the offline
+> laptop.
 
-> **Org-key leaf consumption in edge-service.** edge-service consumes org-key
-> leaves in exactly two places: the `replication_endpoint_catalog`
-> (event_type 60, authored via `PostCatalog`) and the per-pin auth tokens in
-> the commit flow. `PostCatalog` runs its gates **before** signing — foreign
-> org → `ERR_ORG_MISMATCH`; inactive/unknown org (`KeyResolver` resolve →
-> nullopt, cached 60 s) → `ERR_ORG_NOT_ACTIVE` — then **signs** (advancing and
-> persisting the key index) and only then calls `post_event`. Caveat: any
-> failure **after** signing (transport error or acceptance rejection from
-> `post_event`) burns one leaf per retry — the pre-sign gates bound the common
-> polling case (node not yet enrolled), not every case.
+> **Org-key leaf consumption (pre-cutover releases only).** A pre-cutover
+> edge-service consumed org-key leaves in exactly two places: the
+> `replication_endpoint_catalog` (event_type 60, authored via `PostCatalog`)
+> and the per-pin auth tokens in the commit flow. `PostCatalog` ran its gates
+> **before** signing — foreign org → `ERR_ORG_MISMATCH`; inactive/unknown org
+> (`KeyResolver` resolve → nullopt, cached 60 s) → `ERR_ORG_NOT_ACTIVE` — then
+> **signed** (advancing and persisting the key index) and only then called
+> `post_event`. Caveat: any failure **after** signing (transport error or
+> acceptance rejection from `post_event`) burned one leaf per retry — the
+> pre-sign gates bounded the common polling case (node not yet enrolled), not
+> every case. This is why losing the org index was a rotation event.
 
 > **The rotation rule on state loss is UNCHANGED by index persistence.** Losing
 > or rolling back persisted index state (volume destroyed by `down -v`, a stale
