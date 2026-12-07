@@ -1,0 +1,26 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "packageRules": [
+    {
+      "description": "Development builds use local :dev images, which have no registry to look up.",
+      "matchFileNames": ["compose.development.yaml"],
+      "enabled": false
+    },
+    {
+      "description": "SEAD images: propose only X.Y.Z releases, never the per-arch -amd64 and -arm64 tags, and update the digest with the tag.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/stardome-technology/stardome-sead/**",
+        "ghcr.io/stardome-technology/stardome-sead-gateway"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
+      "description": "gossip-node is pinned in compose.production.yaml and compose.relay.yaml: bump both in one PR.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/stardome-technology/stardome-sead/gossip-node"],
+      "groupName": "gossip-node"
+    }
+  ]
+}
