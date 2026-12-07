@@ -62,7 +62,7 @@ services:
       - /tmp
 
   source-data-service:
-    image: ghcr.io/stardome-technology/stardome-sead/source-data-service:0.1.0@sha256:777bbca612ab93183b7d8219041530ee68d344dec0632f5b6ee7f24f422c4d6b
+    image: ghcr.io/stardome-technology/stardome-sead/source-data-service:1.4.0@sha256:4edc505000a6f65c2972296816caabbde41961c22f438814d29720ed9424d2d5
     <<: *hardening
     tmpfs:
       - /tmp
