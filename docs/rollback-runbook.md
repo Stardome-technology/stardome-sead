@@ -11,9 +11,17 @@ The sequence is: **find the update's backup → check out the pre-update commit
 
 > **Scope.** This covers going back to the previous digests within the same
 > release line, where the node's `.env`, keys and Compose services stay as
-> they are. A node past the token-key cutover follows the cutover's own
-> runbook instead: going back across a change to the node's keys or `.env`
-> needs more than older digests.
+> they are.
+>
+> **A rollback never crosses the
+> [token-key cutover](../README.md#token-key-cutover-sead_v140).** A node on
+> `sead_v1.4.0` or later rolls back only to an earlier digest at or after
+> `1.4.0`, never to a release before it. A `1.4.0` edge holds no org key, so
+> older images can't sign; putting the org key back would reuse org-key
+> leaves, since that edge's org-key index stopped at the cutover while the
+> other edges advanced theirs. A `1.4.0` sead-core keeps accepting tokens
+> signed with the org key until they expire, so a fleet that mixes releases
+> works while it moves forward.
 
 ## Prerequisites
 

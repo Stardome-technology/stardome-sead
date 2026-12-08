@@ -13,10 +13,26 @@ Every step below is run by hand, in this order. Signing runs on the **secure,
 offline laptop** that holds the org key; the other steps run on the nodes, as
 each step says.
 
-## Before the token-key cutover: the revocation is part of an org-key rotation
+## From `sead_v1.4.0` on: no org-key rotation
 
-Until the token-key cutover ships, every edge-service signs auth tokens and
-the replication endpoint catalog with the **org key**, and keeps the org key's
+From `sead_v1.4.0`, the
+[token-key cutover](../README.md#token-key-cutover-sead_v140), edge-service
+signs auth tokens with a per-edge token key and holds no org key. The org key
+signs only on the offline laptop, so removing a node needs **no org-key
+rotation**: follow steps 1–5 below.
+
+This holds as long as the offline `org-key-index.db` is past every leaf the org
+key has signed at, as for an org created on `sead_v1.4.0`. An org whose edges
+ran a release before `sead_v1.4.0` signed org-key leaves on those edges, which
+the offline index may not include
+([Org-key leaf consumption](bootstrap-genesis.md#3-first-edge-service-start)):
+until its index is past them, remove the node as the next section describes.
+
+## Releases before `sead_v1.4.0`: the revocation is part of an org-key rotation
+
+This section applies only to an org whose edges run a release before
+`sead_v1.4.0`. Before it, every edge-service signs auth tokens and the
+replication endpoint catalog with the **org key**, and keeps the org key's
 signer state in its own `edge.db`. The offline laptop's `org-key-index.db` is
 then behind the leaves the edges have signed at, so signing the revocation
 from it can reuse a leaf
@@ -25,7 +41,7 @@ from it can reuse a leaf
 On such an org, remove the node as part of an org-key rotation, following
 [org-key-rotation.md](org-key-rotation.md) and authorizing only the edges you
 keep; the removed edge is then not authorized under the new key. Then go on
-with step 4 below. Steps 1–3 apply to orgs whose edges hold no org key.
+with step 4 below.
 
 ## Prerequisites
 
@@ -97,8 +113,10 @@ docker volume rm stardome-sead_edge_data        # external, so `down -v` keeps i
 
 Then delete its key files and secrets, each at the path its `.env` names:
 
-- edge-service's key files (`EDGE_SIGNING_KEY_FILE`,
-  `EDGE_ORG_SIGNING_KEY_FILE`, `EDGE_ORG_PUBLIC_KEY_FILE`);
+- edge-service's key files: from `sead_v1.4.0` on, `EDGE_SIGNING_KEY_FILE`,
+  `EDGE_TOKEN_SIGNING_KEY_FILE` and `EDGE_TOKEN_PUBLIC_KEY_FILE`; before it,
+  `EDGE_SIGNING_KEY_FILE`, `EDGE_ORG_SIGNING_KEY_FILE` and
+  `EDGE_ORG_PUBLIC_KEY_FILE`;
 - the gossip identity key, in `GOSSIP_IDENTITY_DIR`;
 - `./secrets/` and `.env`.
 
