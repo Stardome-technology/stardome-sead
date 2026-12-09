@@ -170,8 +170,9 @@ On a host that meets the prerequisites, in this order:
    [Gateway secrets](#gateway-secrets) describes, including
    `GATEWAY_METRICS_TOKEN`, so `/metrics` answers only with the token.
 5. Put the gateway's certificate and key in `./secrets/` as `server.crt` and
-   `server.key`, the key owned by `10001` at mode `0600` on native Docker
-   Engine on Linux ([Container hardening](#container-hardening)). The gateway
+   `server.key`, the key owned by `root`, group `10001`, at mode `0640` on
+   native Docker Engine on Linux ([Container hardening](#container-hardening)).
+   The gateway reads it through its group and cannot rewrite it. The gateway
    terminates TLS itself on `30080`, and the Compose files add no TLS front;
    see the "Gateway TLS" note under [Start](#start) and
    [docs/setup-vps.md, "Reference configuration"](docs/setup-vps.md#21-reference-configuration).
@@ -588,11 +589,13 @@ Exceptions:
   root: run the migration in
   [Moving a node to the v0.1.0 user](#moving-a-node-to-the-v010-user) when
   you switch to the `v0.1.0` images.
-- **The gateway reads its TLS key, `server.key` at mode `0600`, from
+- **The gateway reads its TLS key, `server.key` at mode `0640`, from
   `./secrets`**, mounted read-only at `/etc/gateway/certs`, and writes no
   files. On native Docker Engine on Linux, `server.key` must be owned by
-  `10001`: a key owned by any other user at `0600`, root included, makes the
-  gateway crash-loop with `permission denied`.
+  `root`, group `10001`: the gateway runs as `10001` and reads the key through
+  its group, so it can read the key but cannot rewrite it. A key owned by
+  `10001` at `0600`, or by any other user, makes the gateway crash-loop with
+  `permission denied`.
 - **edge-service gets a larger memory limit than the other services.** An
   out-of-memory kill between an XMSS signature and the event's post spends a
   key index without using it, so edge-service gets 512 MiB rather than
