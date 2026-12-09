@@ -22,21 +22,31 @@ host or on the surviving nodes, as each step says.
 - **Never run the old node again** if it comes back. Remove it as a node that
   holds a revoked edge: stop its stack and delete its volumes and key files.
 
-## Before the token-key cutover: rotate the org key instead
+## Releases before `sead_v1.4.0`: rotate the org key instead
 
-Until the token-key cutover ships, edge-service signs auth tokens and the
-replication endpoint catalog with the **org key**, so the lost node's `edge.db`
-also held the org key's live signer state. Losing it is a **rotation event for
-the org key**, not only for the edge key
+This section applies only to a lost node that ran a release before
+`sead_v1.4.0`, the [token-key cutover](../README.md#token-key-cutover-sead_v140).
+Before it, edge-service signs auth tokens and the replication endpoint catalog
+with the **org key**, so the lost node's `edge.db` also held the org key's live
+signer state. Losing it is a **rotation event for the org key**, not only for
+the edge key
 ([XMSS key state persistence](../README.md#xmss-key-state-persistence-org-and-edge-keys)):
 the offline laptop's `org-key-index.db` is behind the leaves the lost node
 signed at, so signing from it can reuse a leaf.
 
-For a node that held the org key, follow
-[org-key-rotation.md](org-key-rotation.md) instead of steps 2–4 below: it
-signs a new genesis and an `edge_authorization` for every edge, the new one
-included. A new org key needs its own module endorsement, so plan for it. The
-rest of this runbook applies to nodes that hold no org key.
+For such a node, follow [org-key-rotation.md](org-key-rotation.md) instead of
+steps 2–4 below: it signs a new genesis and an `edge_authorization` for every
+edge, the new one included. A new org key needs its own module endorsement, so
+plan for it.
+
+From `sead_v1.4.0` on, edge-service holds no org key, so the rest of this
+runbook applies, with no org-key rotation, as long as the offline
+`org-key-index.db` is past every leaf the org key has signed at, as for an org
+created on `sead_v1.4.0`. An org whose edges ran a release before
+`sead_v1.4.0` signed org-key leaves on those edges, which the offline index may
+not include
+([Org-key leaf consumption](bootstrap-genesis.md#3-first-edge-service-start)):
+until its index is past them, follow the rotation above.
 
 ## Prerequisites
 
