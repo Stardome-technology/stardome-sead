@@ -147,17 +147,12 @@ Consequences for operations:
 ### Prerequisites
 
 - A host prepared as the
-  [node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook#readme)
+  [node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md)
   describes: Docker Engine with the Compose plugin, the firewall, and the
   gateway's TLS certificate, with its issue and renewal. This guide doesn't
-  repeat those steps.
+  repeat those steps. UFW alone doesn't filter the published ports: see
+  [docs/setup-vps.md, "Exposure postures"](docs/setup-vps.md#23-exposure-postures).
 - The key values from Step 1
-
-> **Filter the published ports outside UFW.** Docker writes its own iptables
-> rules for `30080` and `31002`, which traffic reaches before UFW's, so UFW
-> alone filters neither. Filter them in your cloud provider's security groups,
-> or in the `DOCKER-USER` chain; see
-> [docs/setup-vps.md, "Exposure postures"](docs/setup-vps.md#23-exposure-postures).
 
 ### Install on a fresh host
 

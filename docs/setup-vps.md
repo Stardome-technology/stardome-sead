@@ -136,21 +136,14 @@ through nginx.
   partners' nodes. Compose can't filter by source address, so this is the
   host's job.
 
+Set up the host's firewall as the
+[`firewall` section of the node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#firewall)
+describes, with the playbook or by hand. This guide doesn't repeat its steps.
+
 > **Docker bypasses UFW for published ports.** Docker writes its own iptables
 > rules for `30080` and `31002`, which traffic reaches before UFW's `INPUT`
 > rules. `ufw deny` or `ufw allow from` therefore don't restrict them: filter
-> in the `DOCKER-USER` chain, or in your cloud provider's firewall.
-
-For the reference posture, open the ports in the cloud security group, and in
-UFW if the host runs it:
-
-```bash
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw allow 30080/tcp
-sudo ufw allow 31002/tcp
-sudo ufw enable
-```
+> them in the `DOCKER-USER` chain, or in your cloud provider's firewall.
 
 ### 2.4 Behind a reverse proxy
 
@@ -216,11 +209,11 @@ those images that runs a proxy filters `/metrics` there, and since a proxy on
 ## 3. Deploy the SEAD stack
 
 Prepare the VPS as the
-[node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook#readme)
-describes: Docker Engine with the Compose plugin, the firewall, and the
-gateway's TLS certificate, with its issue and renewal. Filter `30080` and
-`31002` in the cloud provider's security groups or the `DOCKER-USER` chain,
-not in UFW alone, since Docker's rules for published ports bypass UFW
+[node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md)
+describes: [Docker Engine with the Compose plugin](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#docker),
+[the firewall](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#firewall),
+and [the gateway's TLS certificate](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#gateway_tls),
+with its issue and renewal. UFW alone doesn't filter the published ports
 ([2.3](#23-exposure-postures)).
 
 Then follow the install procedure in the main README,
