@@ -164,15 +164,15 @@ On a host that meets the prerequisites, in this order:
    gateway's health check leaves edge-service out until then; see the note
    under [Start](#start).
 2. Fill in `.env` as [Configure](#configure) shows.
-3. Write edge-service's key files as [Key files](#key-files) describes. They
-   hold the org signing key: write them on edge hosts only.
+3. Write edge-service's key files as [Key files](#key-files) describes, on
+   edge hosts only.
 4. Write the gateway's secrets to files, as
    [Gateway secrets](#gateway-secrets) describes, including
    `GATEWAY_METRICS_TOKEN`, so `/metrics` answers only with the token.
-5. Put the gateway's certificate and key in `./secrets/` as `server.crt` and
-   `server.key`, the key owned by `root`, group `10001`, at mode `0640` on
-   native Docker Engine on Linux ([Container hardening](#container-hardening)).
-   The gateway reads it through its group and cannot rewrite it. The gateway
+5. Check that the gateway's certificate and key are in `./secrets/` as
+   `server.crt` and `server.key`, as the
+   [`gateway_tls` section of the node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#gateway_tls)
+   describes ([Container hardening](#container-hardening)). The gateway
    terminates TLS itself on `30080`, and the Compose files add no TLS front;
    see the "Gateway TLS" note under [Start](#start) and
    [docs/setup-vps.md, "Reference configuration"](docs/setup-vps.md#21-reference-configuration).
