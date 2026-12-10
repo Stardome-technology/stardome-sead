@@ -245,6 +245,14 @@ org key, and run them **serialized** — org-genesis, then edge-authorization,
 then any revocation. Concurrent runs sharing one key can reuse a leaf;
 parallelism across *different* keys is safe.
 
+> **Sign on the canonical file, not a copy.** A plain `cp` of the index DB
+> without its `-wal`/`-shm` sidecars opens read-only and signing fails with
+> "attempt to write a readonly database" — and a copy that *does* open writable
+> would fork the signer state: the copy and the original then advance
+> independently and reuse each other's leaves. Run every signing command
+> against the one canonical DB. (The one supported copy case is the
+> one-time handoff of section 2, made only after the last signing run exited.)
+
 ```bash
 # Step 1 (org-genesis): signs at leaf 0 and persists the advanced state.
 docker run --rm -v "$(pwd):/data" \
@@ -279,6 +287,11 @@ initial index state, edge-service creates its own tables alongside it, and no
 `edge-index-audit --seed` run is needed for the copy case.
 
 **Merge into an existing `edge.db`:** use the `edge-index-audit --seed` rules:
+
+> `edge-index-audit` is a **build-tree tool**, not a published image — there is
+> nothing to `docker pull`. If you are working only from the published images,
+> the fresh-edge `cp` above is the only seed path available to you; the merge
+> case needs a local build of the tool.
 
 ```bash
 ./build/tools/edge-index-audit --sead-db <sead.db> \
