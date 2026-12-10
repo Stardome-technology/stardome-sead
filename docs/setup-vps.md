@@ -425,6 +425,54 @@ GOSSIP_ORG_ID=<org_A_hex>
 GOSSIP_OBSERVE_ORGS=<org_A_hex>,<org_B_hex>
 ```
 
+### 5.4 Relay-only anchor (public bootstrap seed)
+
+A **relay-only node** runs nothing but `gossip-node` via the standalone
+[`compose.relay.yaml`](../compose.relay.yaml): no sead-core, no gateway, no
+enrollment, no XMSS keys, and it subscribes to zero `sead-sync/{org}` topics —
+it relays **connectivity only** and cannot inject into any DAG. Use it as a
+stable, always-on bootstrap anchor that edges and third-party integrators dial;
+its whole value is a durable public IP + a persistent PeerId.
+
+Stardome operates one at `relay.stardome.cloud` (`200.234.65.18`), which every
+Stardome edge and integrator may list:
+
+```bash
+GOSSIP_BOOTSTRAP=/ip4/200.234.65.18/tcp/31002/p2p/12D3KooWRAj5LQWWcsiewnKTmts2CArGwZZjeohChTc9BMZ7Yrs9
+```
+
+Deploy (any VPS, one service):
+
+```bash
+git clone https://github.com/Stardome-technology/stardome-sead.git && cd stardome-sead
+sudo mkdir -p /var/lib/sead/gossip-keys
+sudo chown 10001:10001 /var/lib/sead/gossip-keys && sudo chmod 700 /var/lib/sead/gossip-keys
+cat > .env <<'EOF'
+GOSSIP_ADVERTISE=/ip4/<relay-public-ip>/tcp/31002   # required: routable address
+GOSSIP_IDENTITY_DIR=/var/lib/sead/gossip-keys       # stable PeerId across recreates
+GOSSIP_MDNS=false
+GOSSIP_DHT=true
+EOF
+docker compose -f compose.relay.yaml up -d
+docker logs stardome-relay | grep "peer ID"   # publish this PeerId to peers
+```
+
+**Passive-seed rule — the relay must NOT set `GOSSIP_BOOTSTRAP`.** It only
+listens, advertises, and serves DHT; every other node dials *it*. If the relay
+also dials its peers, both sides dial **from source port 31002** at the same
+moment (gossip-node dials bootstrap peers from its own listen port), the TCP
+simultaneous-open corrupts the libp2p TLS handshake
+(`received unexpected clientHelloMsg when waiting for serverHelloMsg`), and the
+connection dies — observed live when a relay and two edges were started at the
+same time. The edges' DHT re-bootstrap loop recovers once the relay is passive,
+but the reliable pattern is: **bring the relay up first, keep it always running**
+(`restart: unless-stopped` is already set), and never co-start it with the mesh.
+
+No TLS/certbot setup is needed on a relay: it serves no `:30080`, and libp2p
+secures `31002` with its own noise identity. Open **only `31002/tcp`** in the
+cloud firewall — a `30080` rule is dead weight (nothing listens) and should be
+closed.
+
 ---
 
 ## 6. Nginx reverse proxy
