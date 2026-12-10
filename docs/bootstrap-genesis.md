@@ -98,8 +98,19 @@ docker run --rm ghcr.io/stardome-technology/stardome-sead/gen-bootstrap org-gene
 ```
 
 > **Important:** `--not-before` and `--not-after` must match the values the
-> module endorsed in step 3a. If omitted, the tool defaults to `now` / `0`,
-> which will cause a signature mismatch.
+> module endorsed in step 3a. The endorsement leaves are
+> `[org_id, org_pk, not_before, not_after]`, so a different window rebuilds a
+> different signature target and the tool stops with a signature mismatch
+> before emitting anything. This is a tool-side check on the endorsement you
+> are reconstructing: sead-core does not recompile the endorsement leaves
+> against the genesis body (it verifies the endorsement's signature over the
+> `merkle_root`, the key schema, and distinct `module_id`s — see
+> [module endorsement](module-endorsement.md)). A genesis carrying
+> an endorsement for a *different* window is therefore accepted by the core
+> but is a non-pertinent endorsement: it fails the module challenge surface
+> ("is the module behind this edge endorsed for this org?"), which is where
+> endorsement relevance is actually enforced. Keep the windows honest; the tool
+> enforces it for you when you omit them (defaults `now` / `0` never match).
 
 The output is a hex-encoded CBOR envelope. Use `--out-file` to write it to a file, then POST it:
 
