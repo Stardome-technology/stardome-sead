@@ -657,6 +657,25 @@ On native Docker Engine on Linux, once per node:
    SEAD_DATA="$(docker volume inspect stardome-sead_sead_data -f '{{.Mountpoint}}')"
    ```
 
+   This section targets a node still on the shared `sead_data` volume — the
+   pre-v0.1.0 layout, which is also pre-split, so the databases are all there.
+   If `docker volume inspect` fails because the node **already** moved to the
+   per-service volumes (`edge_data`, `sead_core_data`, `pin_data`,
+   `sourcedata_data`), do not pass an empty `SEAD_DATA`: point the script at
+   each volume's mountpoint instead, e.g.
+
+   ```bash
+   SEAD_DATA=""   # already split — scan the per-service volumes below
+   VOL_PATHS=""
+   for v in edge_data sead_core_data pin_data sourcedata_data; do
+     VOL_PATHS="$VOL_PATHS $(docker volume inspect "stardome-sead_${v}" -f '{{.Mountpoint}}')"
+   done
+   ```
+
+   and use `$VOL_PATHS` in place of `"$SEAD_DATA"` in step 4. An empty path
+   makes the script skip silently and exit 0, so a missing volume must be
+   resolved here, never left blank.
+
 4. Run the migration with `--dry-run` first, from the clone, and read each
    line: `[dry-run] would chown` names a file it would change, and
    `[foreign]` a file whose owner it doesn't know, which you check by hand:
@@ -778,6 +797,28 @@ no-op. Why the volume is external (an empty `edge.db` would make the edge
 sign from spent XMSS leaves, so a missing volume must stop the stack) is
 covered in [Volumes](#volumes); updating an existing node instead of a fresh
 install is [docs/update-runbook.md](docs/update-runbook.md).
+
+**Give the new volumes to the image user before the first `up`.** A volume
+created by `docker volume create` starts `root:root 0755`, and no service can
+chown its own mount: edge-service fails with "attempt to write a readonly
+database" (SQLite cannot create the WAL sidecars beside `edge.db`), and the
+same for the other services' databases. Once per fresh node, with the stack
+stopped:
+
+```bash
+for v in edge_data sead_core_data pin_data sourcedata_data; do
+  docker run --rm -u 0 -v "stardome-sead_${v}:/mnt" alpine:3.22 \
+    chown 10001:10001 /mnt
+done
+```
+
+The same applies to every **bind-mounted host path** the stack writes to:
+`GOSSIP_IDENTITY_DIR` (gossip-node exits at start if it cannot write the
+identity key there) and, for the offline tool images, any directory mounted
+with `-v` that `--out-file` or `--key-index-db` writes into (see
+[docs/bootstrap-genesis.md](docs/bootstrap-genesis.md), "Output directory
+owner"). Key and secret *files* are covered by their own sections above; this
+is about the *directories and volumes* that hold writable state.
 
 Start the stack:
 

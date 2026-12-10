@@ -98,8 +98,19 @@ docker run --rm ghcr.io/stardome-technology/stardome-sead/gen-bootstrap org-gene
 ```
 
 > **Important:** `--not-before` and `--not-after` must match the values the
-> module endorsed in step 3a. If omitted, the tool defaults to `now` / `0`,
-> which will cause a signature mismatch.
+> module endorsed in step 3a. The endorsement leaves are
+> `[org_id, org_pk, not_before, not_after]`, so a different window rebuilds a
+> different signature target and the tool stops with a signature mismatch
+> before emitting anything. This is a tool-side check on the endorsement you
+> are reconstructing: sead-core does not recompile the endorsement leaves
+> against the genesis body (it verifies the endorsement's signature over the
+> `merkle_root`, the key schema, and distinct `module_id`s — see
+> [module endorsement](module-endorsement.md)). A genesis carrying
+> an endorsement for a *different* window is therefore accepted by the core
+> but is a non-pertinent endorsement: it fails the module challenge surface
+> ("is the module behind this edge endorsed for this org?"), which is where
+> endorsement relevance is actually enforced. Keep the windows honest; the tool
+> enforces it for you when you omit them (defaults `now` / `0` never match).
 
 The output is a hex-encoded CBOR envelope. Use `--out-file` to write it to a file, then POST it:
 
@@ -234,6 +245,14 @@ org key, and run them **serialized** — org-genesis, then edge-authorization,
 then any revocation. Concurrent runs sharing one key can reuse a leaf;
 parallelism across *different* keys is safe.
 
+> **Sign on the canonical file, not a copy.** A plain `cp` of the index DB
+> without its `-wal`/`-shm` sidecars opens read-only and signing fails with
+> "attempt to write a readonly database" — and a copy that *does* open writable
+> would fork the signer state: the copy and the original then advance
+> independently and reuse each other's leaves. Run every signing command
+> against the one canonical DB. (The one supported copy case is the
+> one-time handoff of section 2, made only after the last signing run exited.)
+
 ```bash
 # Step 1 (org-genesis): signs at leaf 0 and persists the advanced state.
 docker run --rm -v "$(pwd):/data" \
@@ -268,6 +287,11 @@ initial index state, edge-service creates its own tables alongside it, and no
 `edge-index-audit --seed` run is needed for the copy case.
 
 **Merge into an existing `edge.db`:** use the `edge-index-audit --seed` rules:
+
+> `edge-index-audit` is a **build-tree tool**, not a published image — there is
+> nothing to `docker pull`. If you are working only from the published images,
+> the fresh-edge `cp` above is the only seed path available to you; the merge
+> case needs a local build of the tool.
 
 ```bash
 ./build/tools/edge-index-audit --sead-db <sead.db> \
