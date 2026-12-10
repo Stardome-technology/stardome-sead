@@ -19,6 +19,17 @@ by genuine Stardome hardware. Produce one per module with
 `stardome-client endorse`, embed it with `gen-bootstrap org-genesis
 --attestation-file`.
 
+> **The leaves are the endorsement *construction*, not a core-verified field.**
+> `[org_id, org_pk, not_before, not_after]` is what the module hashes into the
+> Merkle tree it signs — built on the module/tool side. At genesis the core
+> verifies the endorsement `signature` over the `merkle_root` under
+> `module_pk`; it does **not** recompile those four leaves against the genesis
+> body. The leaf↔genesis window match is therefore enforced by the tool (a
+> window differing from what the module signed fails reconstruction before any
+> envelope is emitted) and by the challenge surface, not by a genesis gate —
+> deliberately, so a re-genesis can reuse an endorsement whose window is
+> unchanged. Keep `--not-before`/`--not-after` equal to what the module endorsed.
+
 ## The binding is org ↔ module
 
 - The enrolled-module set belongs to the **org**, not to any edge. Any module
