@@ -277,6 +277,11 @@ initial index state, edge-service creates its own tables alongside it, and no
 
 **Merge into an existing `edge.db`:** use the `edge-index-audit --seed` rules:
 
+> `edge-index-audit` is a **build-tree tool**, not a published image — there is
+> nothing to `docker pull`. If you are working only from the published images,
+> the fresh-edge `cp` above is the only seed path available to you; the merge
+> case needs a local build of the tool.
+
 ```bash
 ./build/tools/edge-index-audit --sead-db <sead.db> \
   --edge-signing-key-file <edge_sk_file> \
