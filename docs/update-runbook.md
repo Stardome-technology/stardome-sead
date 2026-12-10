@@ -19,6 +19,12 @@ node that lists `stardome-sead_sead_core_data`, `stardome-sead_pin_data` and
 `stardome-sead_sourcedata_data` is on the per-service volumes. A node that
 lists only `stardome-sead_sead_data` still needs the one-off migration.
 
+> **Crossing the token-key cutover?** An update that moves edge-service from
+> a release before `sead_v1.4.0` to `1.4.0` or later has its own steps, which
+> neither procedure covers alone: see
+> [Across the token-key cutover](#across-the-token-key-cutover-sead_v140)
+> before you start.
+
 ## Update to new image digests
 
 `compose.production.yaml` pins every image by digest, so a node runs the same
@@ -172,7 +178,8 @@ project's volumes with their databases.
   that took no writes during the update, every table from before has the
   same count after. Two differences are expected and not a loss: a node that
   kept taking events shows more rows, and a new version may add tables
-  through its schema migration, which `diff` shows as added lines. A `LOST:`
+  through its schema migration, which `diff` shows as added lines, such as
+  `token_keys` in `sead.db`, which sead-core creates from `1.4.0` on. A `LOST:`
   line, for a table with fewer rows or one that is gone, means the update lost
   data: stop, and don't take further writes until it is understood.
 
@@ -182,6 +189,33 @@ project's volumes with their databases.
 If a service doesn't turn healthy within 5 minutes, or a table lost rows, the
 pre-update commit, images and snapshots are all in `$BACKUP`: roll back as
 [rollback-runbook.md](rollback-runbook.md) describes.
+
+## Across the token-key cutover (`sead_v1.4.0`)
+
+From `1.4.0` on, edge-service signs auth tokens with a per-edge token key
+instead of the org key, and has no org-key flags. A node whose edge-service
+runs a release before `1.4.0`, with `EDGE_ORG_SIGNING_KEY_FILE` and
+`EDGE_ORG_PUBLIC_KEY_FILE` in its `.env`, crosses this cutover when it moves to
+the `1.4.0` digests or later. To tell, run `docker compose config --images`
+before the pull: an edge-service tag before `1.4.0`, such as `0.1.0`, means
+the update crosses it.
+
+That update has its own steps, in the README section
+[Token-key cutover (sead_v1.4.0)](../README.md#token-key-cutover-sead_v140).
+Follow them in their order: they set when each node's sead-core and
+edge-service may move to `1.4.0`, and which token key files the node's `.env`
+names.
+
+- Until `.env` sets `EDGE_TOKEN_SIGNING_KEY_FILE` and
+  `EDGE_TOKEN_PUBLIC_KEY_FILE`, Compose refuses the new commit's files with an
+  error naming the missing variable, so the routine update stops at its
+  `docker compose pull`, before any service restarts.
+- The schema migration that adds the `token_keys` table to `sead.db` first
+  ships in the `1.4.0` images; the `0.1.0` images don't have it. sead-core
+  runs it at its first start on `1.4.0`, whether or not the node's edge has
+  crossed the cutover yet.
+- A node that has crossed the cutover never rolls back to a release before
+  it: see [rollback-runbook.md](rollback-runbook.md).
 
 ## One-off: shared volume → per-service volumes
 
@@ -250,13 +284,15 @@ The secrets prerequisite is already satisfied on deployed nodes — verify it,
 do not re-create it:
 
 ```bash
-ls -l keys/edge_sign.hex keys/token_sign.hex keys/token_pub.hex
+ls -l keys/edge_signing_key.hex keys/token_signing_key.hex keys/token_public_key.hex
 ```
 
-Expect mode `0400`, owned `10001:10001` (the image user in
-`scripts/image-user.env`), and `.env` pointing
-`EDGE_SIGNING_KEY_FILE`, `EDGE_TOKEN_SIGNING_KEY_FILE` and
-`EDGE_TOKEN_PUBLIC_KEY_FILE` at those files.
+These are the paths the README's `.env` names. Expect mode `0400`, owned
+`10001:10001` (the image user in `scripts/image-user.env`), and `.env`
+pointing `EDGE_SIGNING_KEY_FILE`, `EDGE_TOKEN_SIGNING_KEY_FILE` and
+`EDGE_TOKEN_PUBLIC_KEY_FILE` at those files. A node whose `.env` still names
+the org key files instead hasn't crossed the token-key cutover yet: see
+[Across the token-key cutover](#across-the-token-key-cutover-sead_v140).
 
 ### 3. Pull
 
