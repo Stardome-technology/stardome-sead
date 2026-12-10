@@ -234,6 +234,14 @@ org key, and run them **serialized** — org-genesis, then edge-authorization,
 then any revocation. Concurrent runs sharing one key can reuse a leaf;
 parallelism across *different* keys is safe.
 
+> **Sign on the canonical file, not a copy.** A plain `cp` of the index DB
+> without its `-wal`/`-shm` sidecars opens read-only and signing fails with
+> "attempt to write a readonly database" — and a copy that *does* open writable
+> would fork the signer state: the copy and the original then advance
+> independently and reuse each other's leaves. Run every signing command
+> against the one canonical DB. (The one supported copy case is the
+> one-time handoff of section 2, made only after the last signing run exited.)
+
 ```bash
 # Step 1 (org-genesis): signs at leaf 0 and persists the advanced state.
 docker run --rm -v "$(pwd):/data" \
