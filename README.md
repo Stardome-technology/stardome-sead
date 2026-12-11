@@ -157,9 +157,11 @@ Consequences for operations:
 
 - A host prepared as the
   [node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md)
-  describes: Docker Engine with the Compose plugin, the firewall, and the
-  gateway's TLS certificate, with its issue and renewal. This guide doesn't
-  repeat those steps. UFW alone doesn't filter the published ports: see
+  describes: Docker Engine with the Compose plugin, the firewall, the
+  [host directories](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#directories)
+  the stack mounts, and the gateway's TLS certificate, with its issue and
+  renewal. This guide doesn't repeat those steps. UFW alone doesn't filter
+  the published ports: see
   [docs/setup-vps.md, "Exposure postures"](docs/setup-vps.md#23-exposure-postures).
 - The key values from Step 1
 
@@ -831,10 +833,12 @@ for v in edge_data sead_core_data pin_data sourcedata_data; do
 done
 ```
 
-The same applies to every **bind-mounted host path** the stack writes to:
-`GOSSIP_IDENTITY_DIR` (gossip-node exits at start if it cannot write the
-identity key there) and, for the offline tool images, any directory mounted
-with `-v` that `--out-file` or `--key-index-db` writes into (see
+The same applies to every **bind-mounted host path** the stack writes to.
+`GOSSIP_IDENTITY_DIR` is a host directory, prepared as the node playbook's
+[`directories` section](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#directories)
+describes (gossip-node exits at start if it cannot write the identity key
+there). For the offline tool images, give the image user any directory
+mounted with `-v` that `--out-file` or `--key-index-db` writes into (see
 [docs/bootstrap-genesis.md](docs/bootstrap-genesis.md), "Output directory
 owner"). Key and secret *files* are covered by their own sections above; this
 is about the *directories and volumes* that hold writable state.

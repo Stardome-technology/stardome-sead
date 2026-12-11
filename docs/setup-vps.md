@@ -188,6 +188,8 @@ Prepare the VPS as the
 [node playbook's README](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md)
 describes: [Docker Engine with the Compose plugin](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#docker),
 [the firewall](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#firewall),
+[the host directories](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#directories)
+the stack mounts,
 and [the gateway's TLS certificate](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#gateway_tls),
 with its issue and renewal. UFW alone doesn't filter the published ports
 ([2.3](#23-exposure-postures)).
@@ -393,12 +395,13 @@ Stardome edge and integrator may list:
 GOSSIP_BOOTSTRAP=/ip4/200.234.65.18/tcp/31002/p2p/12D3KooWRAj5LQWWcsiewnKTmts2CArGwZZjeohChTc9BMZ7Yrs9
 ```
 
-Deploy (any VPS, one service):
+Deploy (any VPS, one service). Prepare the host first as the node playbook's
+[`directories` section](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#directories)
+describes, so the gossip identity directory exists with the owner and mode
+gossip-node needs; then:
 
 ```bash
 git clone https://github.com/Stardome-technology/stardome-sead.git && cd stardome-sead
-sudo mkdir -p /var/lib/sead/gossip-keys
-sudo chown 10001:10001 /var/lib/sead/gossip-keys && sudo chmod 700 /var/lib/sead/gossip-keys
 cat > .env <<'EOF'
 GOSSIP_ADVERTISE=/ip4/<relay-public-ip>/tcp/31002   # required: routable address
 GOSSIP_IDENTITY_DIR=/var/lib/sead/gossip-keys       # stable PeerId across recreates
