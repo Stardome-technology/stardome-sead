@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
 
       - name: Validate renovate.json
         run: npx --yes --package renovate@45.12.1 -- renovate-config-validator --strict
