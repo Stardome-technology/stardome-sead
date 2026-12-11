@@ -1,9 +1,16 @@
 # Remote VPS Deployment — SEAD Stack + Explorer
 
 This guide covers the **remote VPS** deployment topology, where the full SEAD
-stack (gateway, edge-service, storage-gateway, source-data-service, sead-core,
+stack (gateway, edge-service, pin-service, source-data-service, sead-core,
 gossip-node), the **Explorer** (UI + API), and the **gateway** all run on a
 single remote VPS.
+
+> **Scope: host and topology only.** This doc covers what belongs to the
+> **host**: network exposure and the firewall, the reverse proxy and its
+> certificates, the Explorer wiring, and the gossip peer reachability knobs.
+> Everything service-level — keys, `.env` contents, enrollment, tokens,
+> image updates — lives in the [README](../README.md) and the other
+> [docs](.).
 
 > **Go Gateway migration (phase 4.4):** the C++ services are **gRPC-only** and
 > publish no public HTTP ports. The **gateway** is the single public HTTPS
@@ -22,7 +29,7 @@ graph TB
             GW[gateway :30080]
             SC[sead-core :50051 gRPC]
             ES[edge-service :50055 gRPC]
-            SG[storage-gateway :50052 gRPC]
+            SG[pin-service :50056 gRPC]
             SD[source-data-service :50053 gRPC]
             GN[gossip-node :31002 libp2p]
         end
@@ -164,45 +171,14 @@ such as nginx can't forward.
 
 ### 2.5 `/metrics`
 
-From gateway `v0.1.0`, the image `compose.production.yaml` pins, `/metrics`
-needs a token:
-
-- set `GATEWAY_METRICS_TOKEN`, or `GATEWAY_METRICS_TOKEN_FILE` with a container
-  path under `/etc/gateway/certs`, and send it as `Authorization: Bearer
-  <token>`; without it, or with a wrong one, `/metrics` answers `401`;
-- with gateway authentication on, the default, and no token set, the gateway
-  doesn't serve `/metrics` at all: it answers `404` and logs a warning at
-  startup;
-- `GATEWAY_METRICS_ENABLED=false` removes the route: `404` whatever the token.
-
-The gateway logs its posture at startup as `metrics posture: token-gated`,
-`disabled` or `open`.
-
-On the gateway images before `v0.1.0`, `/metrics` answers on `30080` without
-authentication, whatever `GATEWAY_METRICS_ENABLED` says. It serves only the Go
-runtime and process metrics (`go_*`, `process_*`, `promhttp_*`), no SEAD data,
-so what it exposes is the Go version, restarts and traffic volume. A node on
-those images that runs a proxy filters `/metrics` there, and since a proxy on
-`443` doesn't cover `30080` itself, also stops `30080` from outside, as in
-[2.4](#24-behind-a-reverse-proxy).
-
-### 2.6 Upgrade notes
-
-- **`/metrics` loses its `go_*` and `process_*` series from gateway
-  `v0.1.0`.** The gateway now serves its own registry, not Go's default one, so
-  dashboards and alerts that read those series find nothing: move them to the
-  gateway's own metrics.
-- **`.env` no longer sets `GOSSIP_MDNS`, `GOSSIP_DHT` or
-  `GATEWAY_PEER_TLS_INSECURE`.** The overlays set them, and a value left in
-  `.env` has no effect. A node that relied on `GATEWAY_PEER_TLS_INSECURE=true`
-  for self-signed peers sets `GATEWAY_PEER_CA_CERT` instead, or gives its peers
-  public certificates.
-- **The stack moves from one network to two.** Run `docker compose down`, then
-  `docker compose up -d`, rather than `up -d` alone, so Compose recreates
-  `sead-network` with its new definition; some Compose versions refuse to
-  reuse it otherwise. `down` keeps the volumes, as long as you don't pass `-v`.
-  Stop any other project attached to `sead-network` first, such as an
-  Explorer on the same host, and start it again afterwards.
+`/metrics` is gateway-served and token-gated from gateway `v0.1.0`, the image
+`compose.production.yaml` pins: without the token it answers `401` (or `404`
+when no token is configured). The host-level consequences are only that a
+reverse proxy of [2.4](#24-behind-a-reverse-proxy) must not forward
+`/metrics` from outside, and that a monitoring host needs the token. The
+variables, the container paths, and the gateway's startup posture lines are
+service-level: see the README,
+[Gateway secrets](../README.md#gateway-secrets).
 
 ---
 
@@ -223,51 +199,27 @@ and the checks, then enrollment. The only differences for a VPS:
 
 ### 3.1 `.env` for the stack
 
+Fill `.env` as the README's [Configure](../README.md#configure) shows — the
+key files, the gateway secrets, and the enrollment-time
+`GATEWAY_HEALTH_BACKENDS` line are all described there. Two values are
+VPS-specific:
+
 ```bash
-EDGE_ORG_ID=<org_id_hex>
-EDGE_ID=<edge_id_hex>
-EDGE_SIGNING_KEY_FILE=./keys/edge_signing_key.hex   # bare-hex key files, mode 0400,
-EDGE_TOKEN_SIGNING_KEY_FILE=./keys/token_signing_key.hex # owned by 10001:10001 on Linux:
-                                                     # see the README, "Key files"
-EDGE_TOKEN_PUBLIC_KEY_FILE=./keys/token_public_key.hex
-GOSSIP_ORG_ID=<org_id_hex>            # same value as EDGE_ORG_ID
-GOSSIP_OBSERVE_ORGS=<other_org_id_hex>,<another_org_id_hex>
-GOSSIP_BOOTSTRAP=/ip4/<peer-ip>/tcp/31002/p2p/<peerid>
 GOSSIP_ADVERTISE=/ip4/<VPS-IP>/tcp/31002   # required: the VPS's public IP
-# Gateway secrets as files under ./secrets (see the README, "Gateway secrets")
-SEAD_AUTH_SECRET=
-SEAD_AUTH_SECRET_FILE=/etc/gateway/certs/sead_auth_secret
-GATEWAY_METRICS_TOKEN_FILE=/etc/gateway/certs/gateway_metrics_token
-# Until enrollment only (see the README, "Start"):
-GATEWAY_HEALTH_BACKENDS=sead-core,storage,source-data
+GOSSIP_BOOTSTRAP=/ip4/<peer-ip>/tcp/31002/p2p/<peerid>
 ```
 
-The org signing key file goes only on the org's edge hosts: see the README,
-"Key files", for why edge-service holds it, and its mitigations.
+Without `GOSSIP_ADVERTISE` the node advertises its container IP and every
+peer dial fails ([5.2](#52-getting-peerid)). `GOSSIP_BOOTSTRAP` lists the
+other nodes' libp2p multiaddrs; the DHT discovers peers through them, mDNS
+is off in production ([2.1](#21-reference-configuration)), and
+`GOSSIP_OBSERVE_ORGS` lists the orgs whose `sead-sync/{org}` topics this
+node subscribes to.
 
-> **`GOSSIP_BOOTSTRAP`** lists the other nodes' libp2p multiaddrs
-> (`/ip4/<ip>/tcp/31002/p2p/<peerid>`); the DHT also discovers peers through
-> them. mDNS is off in production ([2.1](#21-reference-configuration)). `GOSSIP_OBSERVE_ORGS` enables cross-node sync (the node
-> subscribes to each listed org's `sead-sync/{org}` topic).
->
-> **Networking vs. authority — four layers.** Reachability and bootstrap are *transport
-> only*; catalog and membership are SEAD authority. They must not be conflated:
->
-> - **Reachability** — "can I reach any SEAD participant?" (direct IP, static peer, DNS,
->   relay/rendezvous, mDNS). Networking only.
-> - **Bootstrap** — "can I enter the mesh?" (`GOSSIP_BOOTSTRAP`, DHT, or a relay-only node).  
->   Networking only; which one you use is up to you.
-> - **Catalog** — "which nodes represent org X?" The org-signed
->   `ReplicationEndpointCatalog` (event_type 60). SEAD authority begins here.
-> - **Membership** — "can those nodes be trusted as org X?" Org genesis → edge authorization
->    → the catalog's signature chain. SEAD authority.
->
-> **The catalog is not a first-contact mechanism** — it cannot bootstrap from zero knowledge.
-> A node must first reach *a* SEAD peer via a transport mechanism (bootstrap, DNS, mDNS, DHT,
-> rendezvous, or relay), then retrieve the catalogs. **Bootstrap establishes connectivity;
-> catalogs establish authority.** Choose the transport that fits your deployment (static
-> seed, DNS/relay for roaming/NAT, mDNS on a trusted LAN, or direct IP); none of these confer
-> org trust. See the main README for the full model.
+> **Transport vs. authority.** `GOSSIP_BOOTSTRAP` is transport only — it
+> establishes connectivity, not trust. Which nodes may legitimately act for
+> an org is decided by that org's catalog and signature chain. The full
+> four-layer model is in the main README.
 
 ### 3.2 Start
 
@@ -596,52 +548,14 @@ SEAD_EDGE_URL=https://edge.example.com
 > The `extra_hosts: host.docker.internal` entry in the broker compose is
 > harmless but **no longer needed** in remote mode — remove it if you prefer.
 
-### 7.1 How `/ingest` is authenticated
-
-The gateway `/ingest` handler **requires a valid org auth token** on every
-request. The caller sends the token as a `Bearer` header:
-
-```
-Authorization: Bearer <base64url-encoded CBOR auth token>
-```
-
-The gateway:
-1. Decodes and parses the token (CBOR).
-2. Resolves the org's public key from sead-core and verifies the XMSS signature.
-3. Checks expiry, scope (`ipfs_pin`), and (if present) `payload_hash` binding.
-4. Enforces the **org boundary** — the token's `org_id` must match the
-   `org_id` in the request body.
-
-This means `/ingest` is no longer open to anonymous callers: only a caller
-holding a valid token for the target org can submit artifacts. The broker sends
-this token automatically (see below).
-
-> **Still recommended:** even with token auth, consider restricting `/ingest`
-> by IP (nginx `allow`/`deny` or firewall) to known broker/integrator networks
-> as defense-in-depth. The broker is an **example** of how integrators
-> implement their firmware; it is the integrator's responsibility to implement
-> a secure, well-designed path/token to reach the edge services.
-
-### 7.2 Broker token flow
-
-The broker resolves the token (per-request `auth_token` → `SEAD_AUTH_SECRET`
-The broker resolves the token (per-request `auth_token` → `SEAD_AUTH_SECRET`
-env var) **before** calling `/ingest`, and sends it as a `Bearer` header. No
-code change is needed in the broker `.env` beyond setting `SEAD_AUTH_SECRET`:
-code change is needed in the broker `.env` beyond setting `SEAD_AUTH_SECRET`:
-
-```bash
-# stardome-sead-broker .env
-SEAD_EDGE_URL=https://edge.example.com
-SEAD_AUTH_SECRET=<base64url-encoded CBOR auth token>
-SEAD_AUTH_SECRET=<base64url-encoded CBOR auth token>
-```
-
-> **Note on auto-generation:** because the gateway now requires the token *on*
-ingest, the broker's auto-generation fallback (which needs the `payload_hash`
-known only *after* ingest) is no longer compatible with an auth-requiring
-edge. Use a pre-generated token (`SEAD_AUTH_SECRET` or per-request
-> `auth_token`) — the recommended production flow.
+How `/ingest` authenticates (a CBOR auth token sent as a `Bearer` header,
+org-boundary checks) and the broker's token flow are service-level: see the
+README, [Step 5](../README.md#step-5--sead-runtime-operations-integrator),
+and the
+[stardome-sead-broker](https://github.com/Stardome-technology/stardome-sead-broker)
+README. What stays host-level here: restricting `/ingest` by source address
+(nginx `allow`/`deny`, or the firewall of [2.3](#23-exposure-postures)) as
+defense-in-depth, independently of any token.
 
 ---
 
@@ -654,12 +568,6 @@ curl -k https://localhost:30080/health
 # Explorer (via nginx)
 curl -k https://edge.example.com/health
 curl -k https://edge.example.com/api/v1/frontier
-
-# Gateway (from a remote broker host) — requires a valid auth token
-curl -X POST https://edge.example.com/ingest \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $SEAD_AUTH_SECRET" \
-  -d '{"module_id":"<hex>","org_id":"<hex>","edge_id":"<hex>","artifact":"<hex>"}'
 
 # gossip-node libp2p listening
 ss -tulpn | grep 31002
