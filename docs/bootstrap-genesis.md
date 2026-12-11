@@ -230,13 +230,22 @@ The body inside the envelope is equivalent to this JSON structure:
 
 ## Seed the org key index into edge-service (bootstrap → seed → first start)
 
+> **⚠️ Pre-cutover releases only (before `sead_v1.4.0`).** A v1.4.0
+> edge-service has no org signer and never opens an org-key row, so the
+> handoff below must **not** be done: `org-key-index.db` persists the org
+> key's full secret key (`{index, sk}`), the offline machine keeps signing
+> with it after the cutover (token-key authorizations, revocations,
+> rotations), and a copy on the edge would put the org's secret on an
+> internet-facing node and fork the signer state. Keep the index DB on the
+> offline machine. Everything below documents the pre-1.4.0 handoff.
+
 `gen-bootstrap` accepts `--key-index-db <path>` on every org-key signing
 subcommand (`org-genesis`, `edge-authorization`, `edge-revocation`,
 `org-key-revoke`): a SQLite file persisting the org key's XMSS signer state
 `{index, sk}` across runs — the same `key_index` table edge-service uses in
 its `edge.db`. This file is the bridge between the offline bootstrap runs and
-the edge: it is created before any edge exists, then handed to the edge as its
-initial `edge.db`.
+the edge: it is created before any edge exists, then — on pre-1.4.0 releases
+only — handed to the edge as its initial `edge.db`.
 
 ### 1. Bootstrap with a shared `--key-index-db`
 

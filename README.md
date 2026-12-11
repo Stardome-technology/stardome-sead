@@ -973,8 +973,10 @@ builds and signs the CBOR envelopes for you.
 > file (inside a mounted directory) and run them **serialized** — the store
 > advances the leaf index across runs (0, 1, …). Running the commands without
 > a shared store signs both at leaf 0 and **permanently compromises the org
-> key** (WOTS+ leaf reuse). After enrolling, seed that DB into the edge as its
-> initial `edge.db` — see
+> key** (WOTS+ leaf reuse). From `sead_v1.4.0` the edge holds **no** org key:
+> keep this DB on the offline machine that signs and **do not copy it to the
+> edge** — it persists the org key's full secret key, and a writable copy
+> forks the signer state. Pre-1.4.0 installs only: see
 > [docs/bootstrap-genesis.md — Seed the org key index](docs/bootstrap-genesis.md#seed-the-org-key-index-into-edge-service-bootstrap--seed--first-start).
 
 ### 3a — Generate the module endorsement signature
@@ -1325,15 +1327,17 @@ curl $CURL_TLS https://localhost:30080/edges/<org_id_hex>/<edge_id_hex> \
 
 ### 3d — Bring up edge-service
 
-The org and edge are now enrolled. **Before the first start, seed the org key
-index**: copy the `org-key-index.db` produced in 3b/3c to the edge's
-`edge_data` volume as its initial `edge.db` (fresh edge — plain `cp`; merge into an
-existing `edge.db` via `edge-index-audit --seed`). The org signer then
-resumes at leaf ≥ 2 instead of reusing the bootstrap leaves. In the merge case
-`--seed` applies only to the **edge** key's own row (it derives the index from
-`edge_commit` events in `sead.db`) and by default refuses to alter an existing
-`key_index` row. Full procedure:
-[docs/bootstrap-genesis.md — Seed the org key index](docs/bootstrap-genesis.md#seed-the-org-key-index-into-edge-service-bootstrap--seed--first-start).
+The org and edge are now enrolled. **Do not copy `org-key-index.db` to the
+edge.** From `sead_v1.4.0` edge-service has no org signer: it signs with the
+edge key and the token key only, never opens an org-key row, and creates its
+own `edge.db` on first start. The index DB persists the org key's **full
+secret key**, and the offline machine keeps signing with it (token-key
+authorizations, revocations, rotations) — a copy on the edge would put the
+org's secret on an internet-facing node and fork the signer state, a WOTS+
+leaf reuse waiting to happen. Pre-1.4.0 releases did resume the org signer
+from that seed; that procedure is in
+[docs/bootstrap-genesis.md — Seed the org key index](docs/bootstrap-genesis.md#seed-the-org-key-index-into-edge-service-bootstrap--seed--first-start),
+marked pre-cutover only.
 
 Enable the `edge` profile in `.env`, so every later `up -d` and `down`
 includes `edge-service`, remove the `GATEWAY_HEALTH_BACKENDS` line set for
