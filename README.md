@@ -112,6 +112,31 @@ values — you will need them for configuration and bootstrap.
 > the key material. All tools (`gen-bootstrap`, `gen-token`, `endorse`)
 > expect these hex values, not the label text.
 
+### Software signer
+
+The `--oid 0x12` above is the **DAG signing** OID — it keys the org, edge,
+and token keys only. The **software signer** (remote attestation signer) is
+a **different trust class** and is **not** created by this step:
+
+- Its transmitted public-key **identity OID is `0xF001`**. The crypto
+  underneath is still XMSS-SHAKE256_20_256 (`0x12`) — only the pk's OID
+  prefix carries the `0xF001` identity tag (the identity-prefix shim) —
+  and its attestation schema is **2.0.1**.
+- Genesis accepts `0xF001`-pk endorsements (like hardware module
+  endorsement `0x05`) and rejects DAG-internal `0x12` — the two classes
+  never mix.
+- Signer keys come from the signer's own `keygen --software-signer`, not
+  from the commands above; a software signer is never an org/edge DAG key.
+  The signer's genesis step is **self-endorsement** (`0xF001`, its own SK),
+  distinct from hardware **module endorsement** (`0x05`).
+
+The signer is a sign-only service (`POST /v1/sign`, `GET /v1/identity`,
+`GET /v1/health`): see
+[`stardome-sead-remote-signer`](https://github.com/Stardome-technology/stardome-sead-remote-signer)
+and its
+[integrator guide](https://github.com/Stardome-technology/stardome-sead-remote-signer/blob/main/docs/integrator-guide.md)
+(§5 covers `0x12` vs `0xF001` in full).
+
 ### XMSS key state persistence (org **and** edge keys)
 
 XMSS is a **one-time** signature scheme: every signature burns the leaf index
