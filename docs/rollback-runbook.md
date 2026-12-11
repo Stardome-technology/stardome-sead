@@ -14,7 +14,7 @@ The sequence is: **find the update's backup → check out the pre-update commit
 > they are.
 >
 > **A rollback never crosses the
-> [token-key cutover](../README.md#token-key-cutover-sead_v140).** A node on
+> [token-key cutover](token-key-cutover.md).** A node on
 > `sead_v1.4.0` or later rolls back only to an earlier digest at or after
 > `1.4.0`, never to a release before it. A `1.4.0` edge holds no org key, so
 > older images can't sign; putting the org key back would reuse org-key
