@@ -505,6 +505,9 @@ your shell: set it from the file, such as
 
 ### Gossip identity key
 
+See the list of [public bootstrap and Stardome orgs](https://gist.github.com/stefanopier/0c6f9c8fc75bcc0f1b109a4158efa1c9)
+
+
 gossip-node's libp2p identity key, `gossip-identity.key`, fixes the node's
 PeerId, which other nodes hardcode in `GOSSIP_BOOTSTRAP` and which the org's
 replication endpoint catalog publishes. Compose bind-mounts the host
