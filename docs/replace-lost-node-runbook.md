@@ -28,7 +28,7 @@ host or on the surviving nodes, as each step says.
 ## Releases before `sead_v1.4.0`: rotate the org key instead
 
 This section applies only to a lost node that ran a release before
-`sead_v1.4.0`, the [token-key cutover](../README.md#token-key-cutover-sead_v140).
+`sead_v1.4.0`, the [token-key cutover](token-key-cutover.md).
 Before it, edge-service signs auth tokens and the replication endpoint catalog
 with the **org key**, so the lost node's `edge.db` also held the org key's live
 signer state. Losing it is a **rotation event for the org key**, not only for
@@ -63,7 +63,7 @@ edge spent: when the lost node ever ran a release before `sead_v1.4.0`, its
   `token-signing-key-authorization` subcommand.
 - Every surviving node on sead-core `sead_v1.4.0` or later, since an older
   sead-core answers `501` to a `token_signing_key_authorization`
-  ([Token-key cutover](../README.md#token-key-cutover-sead_v140)).
+  ([Token-key cutover](token-key-cutover.md)).
 - The org's `org_genesis` event_id and envelope, and the lost edge's ID and
   `edge_authorization` event_id, all kept from its enrollment.
 - The gateway URL and `SEAD_AUTH_SECRET` of **every surviving node**, and the
@@ -89,7 +89,7 @@ that the new `ID` differs from the lost edge's.
 Generate the new token key, a separate XMSS tree, with the same command on the
 new host: the token key lives only on its edge and never needs to exist on the
 offline laptop
-([Token-key cutover](../README.md#token-key-cutover-sead_v140)). Keep its
+([Token-key cutover](token-key-cutover.md)). Keep its
 `SECRET_KEY` on the new host, take only its `PUBLIC_KEY` to the offline laptop
 for step 3, and check that it differs from the new edge key's.
 

@@ -16,7 +16,7 @@ each step says.
 ## From `sead_v1.4.0` on: no org-key rotation
 
 From `sead_v1.4.0`, the
-[token-key cutover](../README.md#token-key-cutover-sead_v140), edge-service
+[token-key cutover](token-key-cutover.md), edge-service
 signs auth tokens with a per-edge token key and holds no org key. The org key
 signs only on the offline laptop, so removing a node needs **no org-key
 rotation**: follow steps 1–5 below.
