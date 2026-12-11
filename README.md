@@ -601,11 +601,13 @@ Exceptions:
   you switch to the `v0.1.0` images.
 - **The gateway reads its TLS key, `server.key` at mode `0640`, from
   `./secrets`**, mounted read-only at `/etc/gateway/certs`, and writes no
-  files. On native Docker Engine on Linux, `server.key` must be owned by
+  files. On native Docker Engine on Linux, `server.key` should be owned by
   `root`, group `10001`: the gateway runs as `10001` and reads the key through
   its group, so it can read the key but cannot rewrite it. A key owned by
-  `10001` at `0600`, or by any other user, makes the gateway crash-loop with
-  `permission denied`.
+  `10001` at `0600` also starts the gateway. A key that uid and gid `10001`
+  can't read, such as one owned by `root` at `0600`, makes the gateway
+  crash-loop with `server start: open /etc/gateway/certs/server.key:
+  permission denied`.
 - **edge-service gets a larger memory limit than the other services.** An
   out-of-memory kill between an XMSS signature and the event's post spends a
   key index without using it, so edge-service gets 512 MiB rather than
