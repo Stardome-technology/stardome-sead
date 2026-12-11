@@ -378,7 +378,7 @@ configured in edge-service (the files `EDGE_TOKEN_SIGNING_KEY_FILE` and
 `EDGE_TOKEN_PUBLIC_KEY_FILE` name). No CLI/HTTP call needed.
 
 Since the token-key cutover (`sead_v1.4.0`) the edge holds **no org key** — see
-[Token-key cutover](#token-key-cutover-sead_v140) in the README.
+[Token-key cutover](token-key-cutover.md)
 
 ### Option B — pre-generate an org-wide token with the `gen-token` CLI
 
