@@ -65,30 +65,39 @@ are in [docs/setup-vps.md, "Network exposure"](docs/setup-vps.md#2-network-expos
 
 ## Step 1 — Generate keys
 
-Run on a **secure, offline laptop**. The org signing key is the root of
-trust — never store it on a server other than the org's edge hosts, never
-commit it to git, and never send it anywhere but to those hosts. edge-service signs
-auth tokens with it, so each edge host holds a copy, a deliberate risk that
-[Key files](#key-files) describes, until edge-service signs tokens with a
-per-edge token key instead; from then on the key stays on the offline laptop.
+Run on a **secure, offline laptop**. A deployment uses **three** keypairs:
+
+| Key | Signs | Where it lives |
+|-----|-------|----------------|
+| **org** | org genesis, edge authorizations, token-key authorizations, revocations | the offline laptop only — never a server |
+| **edge** | `edge_commit` DAG signatures | one edge host, its own |
+| **token** | per-pin auth tokens | one edge host, generated for that edge alone |
+
+The org signing key is the root of trust — never commit it to git, and never
+send it anywhere but the offline laptop that signs with it. Since the
+token-key cutover (`sead_v1.4.0`) the edge holds **no** org key: auth tokens
+are signed by the per-edge token key, so the org root never leaves the
+laptop ([Token-key cutover](docs/token-key-cutover.md)).
 
 ```bash
 # Pull the keygen image (public, no auth needed)
 docker pull ghcr.io/stardome-technology/stardome-sead/keygen:latest
 
-# Generate an organization keypair (used for auth tokens)
+# Generate an organization keypair (root of trust: genesis + authorizations)
 # --oid 0x12 = XMSS-SHAKE256_20_256 — the DAG signing scheme (tool default)
 docker run --rm ghcr.io/stardome-technology/stardome-sead/keygen --label org --oid 0x12
 
-# Generate an edge DAG signing keypair
-# (separate from the org key — edge signs commits, org signs tokens)
+# Generate an edge DAG signing keypair (the edge signs its commits)
 docker run --rm ghcr.io/stardome-technology/stardome-sead/keygen --label edge --oid 0x12
+
+# Generate a token keypair for each edge (the edge signs its per-pin auth tokens)
+docker run --rm ghcr.io/stardome-technology/stardome-sead/keygen --label token --oid 0x12
 
 # See all supported OIDs and options
 docker run --rm ghcr.io/stardome-technology/stardome-sead/keygen --help
 ```
 
-> **OID:** software DAG keys (org + edge) must use **`0x12`**
+> **OID:** software DAG keys (org, edge and token) must use **`0x12`**
 > (`XMSS-SHAKE256_20_256`, the default). `0x05` (`XMSSMT-SHA2_40/8_256`) exists
 > only for hardware-attestation compatibility and is produced by the modules
 > themselves — never use it for org/edge keys. Keys with any other OID are
@@ -155,6 +164,14 @@ Consequences for operations:
 - The key values from Step 1
 
 ### Install on a fresh host
+
+> **Recommended path: the node playbook.** The
+> [`install` role of stardome-sead-node-playbook](https://github.com/Stardome-technology/stardome-sead-node-playbook/blob/v0.1.0/README.md#install)
+> performs these steps from a pinned commit of this repository, and the
+> `update`/`rollback` roles carry a node through image updates. The manual
+> procedure below stays the reference for what the playbook automates and
+> for hosts the playbook cannot prepare; once the playbook covers
+> enrollment end to end, these manual steps move to a dedicated doc.
 
 On a host that meets the prerequisites, in this order:
 
@@ -310,7 +327,7 @@ environment, so `docker inspect` of edge-service shows none.
 | `EDGE_TOKEN_PUBLIC_KEY_FILE` | the per-edge token key's `PUBLIC_KEY` |
 
 Since the token-key cutover (sead_v1.4.0) the edge holds **no org key** —
-auth tokens are signed by a per-edge token key; see [Token-key cutover](#token-key-cutover-sead_v140).
+auth tokens are signed by a per-edge token key; see [Token-key cutover](docs/token-key-cutover.md).
 
 - **Bare hex.** Each file holds one key as hex on one line: the value alone,
   without its `SECRET_KEY` or `PUBLIC_KEY` label. A trailing newline is fine.
@@ -1372,42 +1389,16 @@ same `org_id`: revoke-then-genesis) are in
 
 ### Token-key cutover (sead_v1.4.0)
 
-Since the token-signing-key change, edge-service mints per-pin auth tokens with
-a **per-edge token key** instead of the org root. The org root private key no
-longer lives on the edge (that removal is the security payoff), and the org
-public key is dropped too — its only consumer was the org signer's constructor.
-This stack's compose and `.env.example` are at the **post-cutover** steady
-state: `EDGE_TOKEN_SIGNING_KEY_FILE` (+ public) replace both
-`EDGE_ORG_SIGNING_KEY_FILE` and `EDGE_ORG_PUBLIC_KEY_FILE`.
+What a new deployment needs to know: the edge holds **no org key**. edge-service
+signs per-pin auth tokens with a **per-edge token key**
+(`EDGE_TOKEN_SIGNING_KEY_FILE` + public), generated for that edge and authorized
+offline by the org root, which never leaves the laptop. Requires edge-service ≥
+`sead_v1.4.0`; there is **no edge-side dual-key window** — the org-key flags
+were removed with the org signer.
 
-**Requires edge-service ≥ the sead_v1.4.0 release.** Nodes still running the
-`0.1.0` images must keep the org-key configuration until they upgrade (the old
-binary does not understand the token-key flags).
-
-**There is no edge-side dual-key window.** A v1.4.0 edge-service has **no org
-key flags at all** — they were removed with the org signer, and the binary
-rejects them as unknown options. The compatibility window is **core-side only**:
-a v1.4.0 sead-core still validates `sead_v1.3.0` / org-signed tokens until they
-expire, while edges sign new tokens with their per-edge key. Nothing can be
-re-added on the edge to bridge the two.
-
-Cutover order per edge (ordered, no flag day):
-
-0. **sead-core ≥ v1.4.0 on ALL nodes first** — a v1.3.0 core answers `501` to
-   the `token_signing_key_authorization` event type.
-1. **Mint a fresh token keypair per edge** (`keygen --label edge`, OID
-   `0x12`) — a distinct XMSS tree from the edge DAG key and the org root. The
-   token key lives only on that edge; it never needs to exist on the offline
-   laptop.
-2. **Authorize it offline**: the org tool issues a
-   `token_signing_key_authorization` for the edge's token public key (org root,
-   offline laptop — never mounted on the edge).
-3. **Deploy the v1.4.0 edge-service with the token key only** and verify:
-   ingest, pin, and IPFS `/auth/verify` green on the token shape. The edge holds
-   no org key material at any point in this procedure.
-4. **Confirm the org root is absent** from the edge (`ps` / mount check) and
-   that ingest + `/auth/verify` stay green. This is the payoff, verified
-   hardest.
+The full history, the per-edge cutover order, the 1.4.0/1.4.1 start refusal,
+and the high-water-mark migration at the first 1.4.2 start are in
+[docs/token-key-cutover.md](docs/token-key-cutover.md).
 
 ---
 

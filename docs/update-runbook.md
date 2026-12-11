@@ -201,7 +201,7 @@ before the pull: an edge-service tag before `1.4.0`, such as `0.1.0`, means
 the update crosses it.
 
 That update has its own steps, in the README section
-[Token-key cutover (sead_v1.4.0)](../README.md#token-key-cutover-sead_v140).
+[Token-key cutover (sead_v1.4.0)](token-key-cutover.md).
 Follow them in their order: they set when each node's sead-core and
 edge-service may move to `1.4.0`, and which token key files the node's `.env`
 names.
