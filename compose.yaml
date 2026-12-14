@@ -101,16 +101,21 @@ services:
       - SERVICE_NAME=edge-service
       # ── Identity vars — org key rotation ─────────────────────────────────
       # These are the identity vars consumed by edge-service and gossip-node
-      # below. On an org key rotation (docs/org-key-rotation.md) these change:
+      # below. An org key rotation registers a new org id and gives every edge
+      # new keys, so these change (docs/org-key-rotation.md, section 5):
       #   the org key itself (registered on-chain via gen-bootstrap); the edge
       #   no longer holds the org key files after the token-key cutover —
       #   see README "Token-key cutover"
-      #   EDGE_ORG_ID            unchanged for a same-org_id rotation; new id
-      #                          only in the distinct-org variant
-      #   EDGE_ID / the file EDGE_SIGNING_KEY_FILE names  only if the edge key
-      #                          is rotated too
-      #   GOSSIP_ORG_ID / GOSSIP_OBSERVE_ORGS  same rule as EDGE_ORG_ID
-      #   GOSSIP_BOOTSTRAP     unchanged (transport PeerIDs are not org identity)
+      #   EDGE_ORG_ID            the new org id
+      #   EDGE_ID                the new edge id of this host
+      #   EDGE_SIGNING_KEY_FILE  the new edge key's file
+      #   EDGE_TOKEN_SIGNING_KEY_FILE / EDGE_TOKEN_PUBLIC_KEY_FILE  the new
+      #                          token key's files
+      #   EDGE_AUTHORIZATION_EVENT_ID  empty, or the new edge_authorization's
+      #                          event id
+      #   GOSSIP_ORG_ID          the new org id
+      #   GOSSIP_OBSERVE_ORGS    add the old org id; remove it after section 9
+      #   GOSSIP_BOOTSTRAP       unchanged (transport PeerIDs are not org identity)
       # After updating `.env`:
       #   * Recreate the WHOLE stack (`docker compose up -d` from this
       #     directory) — do NOT recreate edge-service alone. gossip-node must
