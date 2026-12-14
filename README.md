@@ -137,14 +137,16 @@ and its
 [integrator guide](https://github.com/Stardome-technology/stardome-sead-remote-signer/blob/main/docs/integrator-guide.md)
 (§5 covers `0x12` vs `0xF001` in full).
 
-### XMSS key state persistence (org **and** edge keys)
+<a id="xmss-key-state-persistence-org-and-edge-keys"></a>
+
+### XMSS key state persistence (edge **and** token keys)
 
 XMSS is a **one-time** signature scheme: every signature burns the leaf index
 embedded in the secret key, and reusing a leaf for two different messages
-breaks the scheme. Both signing keys used by `edge-service` — the **org** key
-(auth/pin tokens) and the **edge** key (`edge_commit` signatures) — therefore
-persist their full signer state (the one-time index **and** the advanced
-secret-key buffer, which carries the tree-authentication state) to the
+breaks the scheme. Both signing keys used by `edge-service` — the **edge** key
+(`edge_commit` signatures) and the per-edge **token** key (auth/pin tokens) —
+therefore persist their full signer state (the one-time index **and** the
+advanced secret-key buffer, which carries the tree-authentication state) to the
 `key_index` table in `/data/edge.db` after every signature, before the
 signature is released. After any restart the signers resume from that stored
 state and continue at the next unused leaf.
@@ -157,13 +159,22 @@ Consequences for operations:
   `edge.db` backup is dangerous, so no routine backup restores it (see
   [Volumes](#volumes)).
 - **Losing `edge_data`, or restoring a stale `edge.db` backup, is a
-  key-rotation event** for both the org and the edge key — not a
-  re-provisioning step. If the volume is lost, revoke and re-issue the
-  affected keys (org revocation / edge revocation + new `edge_authorization`)
-  instead of reusing them from a reset index. `edge_data` is declared
-  `external: true`, so `docker compose down -v` no longer deletes it — that
+  key-rotation event** for both the edge and the token key — not a
+  re-provisioning step. If the volume is lost, revoke the edge and issue new
+  keys (edge revocation, then a new `edge_authorization` and a new
+  `token_signing_key_authorization`), as
+  [docs/replace-lost-node-runbook.md](docs/replace-lost-node-runbook.md)
+  describes, instead of reusing the old ones from a reset index. `edge_data` is
+  declared `external: true`, so `docker compose down -v` no longer deletes it — that
   is the point of the per-service layout — but `-v` still destroys the other
   three databases (see [Volumes](#volumes)).
+- **Releases before `sead_v1.4.0`: the org key too.** Before the
+  [token-key cutover](docs/token-key-cutover.md), edge-service signed auth
+  tokens and the replication endpoint catalog with the **org** key, and kept
+  that key's signer state in `edge.db`.
+  On those releases, losing `edge_data` or restoring a stale `edge.db` is a
+  key-rotation event for the org key as well: rotate it as
+  [docs/org-key-rotation.md](docs/org-key-rotation.md) describes.
 - Deployments that published commits **before** state persistence existed must
   be seeded or rotated first (the `edge-index-audit` tool in the
   `stardome-sead-private` repo audits published leaf indices per key and can
@@ -383,22 +394,21 @@ auth tokens are signed by a per-edge token key; see [Token-key cutover](docs/tok
 - **Location.** Keep the files outside `./secrets/`, which the gateway
   mounts. `.gitignore` ignores `keys/` in the clone.
 - **Failure.** With a file unreadable or empty, edge-service exits at start
-  without its keys, since Compose no longer passes the inline `--signing-key`,
-  `--org-signing-key` and `--org-public-key` flags it would fall back to.
+  without its keys, since Compose doesn't pass the inline `--signing-key`,
+  `--token-signing-key` and `--token-public-key` flags it would fall back to.
 
-> **The org signing key on the host is a deliberate risk.** edge-service signs
-> pin and auth tokens with the org secret key, so every edge host of an org
-> holds it, and anyone who takes it from one host can sign as the org. Three
-> mitigations limit the risk:
+> **What a stolen or exposed edge host gives away.** From `sead_v1.4.0`, an
+> edge host holds that edge's **edge key** and **token key**, in the key files
+> and in `edge.db`. Whoever takes them can sign commits and auth tokens as that
+> edge, but not as the org. Revoking the edge on every node ends both keys:
+> follow [docs/replace-lost-node-runbook.md](docs/replace-lost-node-runbook.md)
+> to put a new node in its place, or
+> [docs/remove-node-runbook.md](docs/remove-node-runbook.md) to retire it.
 >
-> - **Few trusted edges per org.** Give an org's key only to the few hosts you
->   trust as much as the org itself.
-> - **The persisted token index.** edge-service persists the org key's signer
->   state in `edge.db` after every signature, so a restart never reuses a leaf
->   (see [XMSS key state persistence](#xmss-key-state-persistence-org-and-edge-keys)).
-> - **Org key rotation.** When a host that holds the key is lost or exposed,
->   rotate the org key as [docs/org-key-rotation.md](docs/org-key-rotation.md)
->   describes.
+> **A node enrolled before the [token-key cutover](docs/token-key-cutover.md)**
+> may still hold the **org key's** row, secret key included, in `edge.db`, even
+> after its update. If such a host is lost or exposed, also rotate the org key
+> as [docs/org-key-rotation.md](docs/org-key-rotation.md) describes.
 
 > **Key env for the gossip sync** — `GOSSIP_ORG_ID` configures the
 > `gossip-node` C2 observer (its own org, always observed). `GOSSIP_OBSERVE_ORGS`
@@ -958,7 +968,7 @@ stack's ports answer.
 | `EDGE_PIN_SERVICE_URL` | edge-service | No | `pin-service:50056` | Pin service gRPC target — replaces the storage-gateway IPFS pin leg; edge pins via the Go pin service (`sead_rpc.Storage`) |
 | `EDGE_WATCHDOG_INTERVAL_SEC` | edge-service | No | `1` | DAG commit (watchdog) cadence in seconds — near-realtime commit publish |
 | `EDGE_PIN_INTERVAL_SEC` | edge-service | No | `30` | IPFS pin loop cadence (independent, slow) |
-| `EDGE_PIN_MAX_RETRIES` | edge-service | No | `20` | Max pin retries per receipt (`-1` = unlimited). Each attempt spends one org-key XMSS leaf; with the default backoff, 20 span about 9.4 days |
+| `EDGE_PIN_MAX_RETRIES` | edge-service | No | `20` | Max pin retries per receipt (`-1` = unlimited). Each attempt spends one XMSS leaf of the per-edge token key; with the default backoff, 20 span about 9.4 days |
 | `EDGE_PIN_BACKOFF_BASE_SEC` | edge-service | No | `30` | Pin retry exponential backoff base (seconds) |
 | `EDGE_PIN_BACKOFF_CAP_SEC` | edge-service | No | `86400` | Pin retry max backoff delay (seconds) |
 | `EDGE_COMMIT_STRATEGY` | edge-service | No | `single` | `single` or `batch` |
@@ -1480,7 +1490,7 @@ curl $CURL_TLS https://localhost:30080/cid/<payload_hash_hex> \
 ```
 
 > **Token minting:** the edge-service auto-generates per-pin auth tokens
-> internally (signed by the org XMSS key) when it commits an artifact and
+> internally (signed by the per-edge token key) when it commits an artifact and
 > pins it to IPFS via the Go pin service (`sead_rpc.Storage`) over gRPC.
 > The standalone `POST /auth/token` HTTP endpoint on edge-service is
 > **removed** in the Go Gateway migration — edge-service is gRPC-only.
