@@ -1495,7 +1495,7 @@ offline by the org root, which never leaves the laptop. Deploy edge-service
 1.4.2 or later: 1.4.0 and 1.4.1 are deprecated. There is **no edge-side
 dual-key window** — the org-key flags were removed with the org signer.
 
-The full history, the per-edge cutover order, the 1.4.0/1.4.1 start refusal,
+The full history, the cutover order, the 1.4.0/1.4.1 start refusal,
 and the high-water-mark migration at the first 1.4.2 start are in
 [docs/token-key-cutover.md](docs/token-key-cutover.md).
 

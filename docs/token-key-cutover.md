@@ -2,7 +2,7 @@
 
 > Steady-state summary for new deployments: README,
 > [Token-key cutover](../README.md#token-key-cutover-sead_v140). This doc is
-> the deep reference: history, the per-edge cutover order, the 1.4.0/1.4.1
+> the deep reference: history, the cutover order, the 1.4.0/1.4.1
 > start refusal, and the high-water-mark migration.
 
 ## What changed
@@ -28,7 +28,7 @@ a v1.4.0 sead-core still validates `sead_v1.3.0` / org-signed tokens until they
 expire, while edges sign new tokens with their per-edge key. Nothing can be
 re-added on the edge to bridge the two.
 
-## Cutover order per edge (ordered, no flag day)
+## Cutover order (all edges of an org together)
 
 0. **sead-core 1.4.2 or later on ALL nodes first** — a v1.3.0 core answers
    `501` to the `token_signing_key_authorization` event type.
