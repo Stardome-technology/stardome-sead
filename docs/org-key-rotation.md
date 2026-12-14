@@ -8,10 +8,11 @@ and verifiable proof that no one-time leaf was reused.
 
 **A new org key is a new org.** The org id is derived from the org public key,
 `org_id = SHAKE256(org_pk)`, and sead-core refuses a genesis where the two don't
-match. So a rotation registers a **new org id**, moves the edges to it, and
-retires the old org. Revoking an org key and registering the *same* key again
-isn't a rotation: it is how an org
-[adds a module](module-endorsement.md#the-enrolled-set-only-grows).
+match. So a rotation registers a **new org id**, gives every edge a **new edge
+key**, and so a **new edge id**, under it, and retires the old org with its old
+edges. Revoking an org key and registering the *same* key again isn't a
+rotation: it is how an org [adds a
+module](module-endorsement.md#the-enrolled-set-only-grows).
 
 For the underlying primitives — `keygen`, `gen-bootstrap` command usage, the
 revoke envelope format, and the first-boot index handoff — see
@@ -24,12 +25,17 @@ the verification gates.
 The old and the new org have different ids, so they can be active side by side.
 Commits pause only from section 3 to section 6:
 
-1. Sign the new org's envelopes offline (section 1).
+1. Make each edge's new keys and sign the new org's envelopes offline
+   (section 1).
 2. Register the new org on every node, next to the old one (section 2).
 3. Stop ingest and let the edges finish (section 3).
-4. Switch the edges, the peers and the brokers to the new org id (sections 4–7).
+4. Switch the edges to their new keys and ids, and the edges, the peers and the
+   brokers to the new org id (sections 4–7).
 5. Verify the new org (section 8). Until here, the old org still works: to go
-   back, drain again and restore the old `.env` values.
+   back, drain again, restore the old `.env` values, which name the old key
+   files, and recreate the stack. This needs the old key files and the same
+   `edge.db`, so keep both. An edge that crossed the token-key cutover during
+   the rotation can't go back this way.
 6. Retire the old org: revoke its edges, then its key (section 9).
 
 > **When the old key is compromised, do section 9 first**, as soon as you can
@@ -45,12 +51,27 @@ off the edge. Follow the steps for the release **every** node of the org runs:
 
 | Step | Before `sead_v1.4.0` | `sead_v1.4.0` and later |
 |---|---|---|
-| 1c, 2c — authorize each edge's token key | no | **yes** |
+| 1, 1c, 2c — make and authorize each edge's new token key | no | **yes** |
 | 4 — merge `org-key-index.db` into `edge.db` | yes | **never**: it would put the org secret key on the edge |
 
 Every other step applies to both, except where it says otherwise. When nodes
-run releases on both sides of the cutover, finish the cutover first: a
-sead-core before `sead_v1.4.0` answers `501` to the envelope of step 2c.
+run releases on both sides of the cutover, update sead-core on every node
+first, since one before `sead_v1.4.0` answers `501` to the envelope of step 2c,
+then follow the right-hand column for every edge.
+
+> **In section 5, the new keys need edge-service 1.4.2 or later.** Releases
+> `v0.1.0`, 1.4.0 and 1.4.1 keep one high-water mark in `edge.db.hwm` for all
+> keys. On an edge that has been in use, the old keys left it above the new
+> keys' indexes, and those releases then refuse to start. 1.4.2 keeps one mark
+> per key.
+>
+> - **On 1.4.0 or 1.4.1:** update to 1.4.2 or later before the window.
+> - **Before `sead_v1.4.0`:** make the [token-key cutover](token-key-cutover.md)
+>   part of this rotation, with the **new** org key. Update sead-core on every
+>   node first, then follow the right-hand column, and start edge-service 1.4.2
+>   or later with the new keys in section 5. Don't authorize token keys with the
+>   **old** org key beforehand: the edges signed with it too, so the offline
+>   `org-key-index.db` can be behind and the signature can reuse a leaf.
 
 ## When to rotate
 
@@ -86,6 +107,8 @@ Rotate the org key when any of these is true:
 - The `gen-bootstrap` Docker image (or a local build that supports
   `--key-index-db`); from `sead_v1.4.0` on, one with the
   `token-signing-key-authorization` subcommand.
+- The `keygen` image, on the offline laptop and, from `sead_v1.4.0` on, on each
+  edge host.
 - The gateway URL and `SEAD_AUTH_SECRET` (Bearer) of **every** node that holds
   the org's events: its own nodes, each peer that observes it, and the **IPFS
   node** that verifies its pin tokens. The IPFS node's gateway answers only on
@@ -93,43 +116,48 @@ Rotate the org key when any of these is true:
   ([stardome-ipfs](https://github.com/Stardome-technology/stardome-ipfs#revoking--rotating-an-org-key)).
 - The operators of the peers that observe the org, who must change their `.env`,
   and of its brokers.
-- The list of edges under this org (edge ids, edge public keys, hosts).
-- **`sead_v1.4.0` and later:** each edge's **token public key** (the file
-  `EDGE_TOKEN_PUBLIC_KEY_FILE` names).
-- Every **active** edge authorization of the old org, read on **each** node:
+- The list of the hosts that run an edge of this org, each with its **old** edge
+  id. Section 1 adds each one's new edge id.
+- Every **active** edge authorization of the old org, read on **each** node,
+  which section 9 needs to revoke the old edges:
 
   ```bash
   MP="$(docker volume inspect -f '{{ .Mountpoint }}' stardome-sead_sead_core_data)"
   sudo sqlite3 -readonly "$MP/sead.db" \
     "SELECT lower(hex(edge_id)), lower(hex(source_event_id)) FROM edge_keys
      WHERE org_id = X'<old_org_id_hex>' AND revoke_time IS NULL;"
-  # one line per active edge: <edge_id_hex>|<edge_authorization_event_id_64hex>
+  # one line per active edge: <old_edge_id_hex>|<old_edge_authorization_event_id_64hex>
   ```
 
   Compare it with your own list. Section 9 revokes every edge it shows, also
-  one you don't recognize; section 1 authorizes only the edges you keep.
+  one you don't recognize; section 1 makes new keys only for the hosts you keep.
 - **Before `sead_v1.4.0`:** the location of each edge's `edge.db`: the
   `edge_data` volume (`stardome-sead_edge_data`). On a node that ran
   `scripts/migrate_volumes.sh`, the old shared `sead_data` volume holds only a
   frozen copy, renamed `edge.db.migrated`; never read or merge into it.
-- A chosen rotation window, for sections 3–6. Sign section 1 and post section 2
-  **before** it.
+- A chosen rotation window, for sections 3–6. Do section 1 and post section 2
+  **before** it. A node that is to join the org's federation joins before it
+  too (see the end of section 9).
 
 ### What changes and what stays
 
-- **Each edge keeps its edge id, edge key, token key and `edge.db`.** sead-core
-  stores authorizations per org *and* edge, so the same edge can be authorized
-  under both orgs. Keep `edge.db`: it holds the signer state of the edge key and
-  the token key, and starting them from an empty one reuses leaves.
-- **The explorer stores one row per edge id.** For an edge that keeps its id it
-  goes on showing the old org id, and shows the edge as revoked after section 9.
-  The edge's commits aren't affected; `GET /edges/<org_id>/<edge_id>` gives the
-  real status. To avoid this, give the edge a new edge key, and so a new edge
-  id, and use them in step 1b and in its `.env`.
+- **Each edge gets a new edge key, and so a new edge id**, and from
+  `sead_v1.4.0` on a new token key. The old edge ids stay with the old org, and
+  section 9 revokes them.
+- **Each host keeps its `edge.db`**, on the same `edge_data` volume. Don't
+  delete or empty it. Each key has its own row there, so the new keys start
+  their own signer state beside the old ones; going back needs the old edge
+  key's row, and section 9 may need the old org key's. Artifacts not pinned yet
+  are in it too.
+- **Each host keeps its gossip identity**, and so its PeerId.
 - **Published data stays under the old org id.** It isn't moved or signed again.
 - **A replication endpoint catalog is signed by the org key**, so an org that
   publishes one needs a new one under the new org id. Before `sead_v1.4.0`
-  edge-service signs it by itself.
+  edge-service signs it by itself. From `sead_v1.4.0` on, sign it on the offline
+  laptop with `gen-catalog`, with the new org key and section 1's
+  `--key-index-db`, and POST it to every node as in section 2, after 2a.
+  `gen-catalog` is a **build-tree tool**, not a published image: build the SEAD
+  source with `-DBUILD_TOOLS=ON` and run `./build/tools/gen-catalog --help`.
 
 > **Secrets stay out of the repo.** Key material and per-node gateway secrets are
 > referenced by name only. Never paste XMSS secret keys into tickets, chats, or
@@ -137,7 +165,33 @@ Rotate the org key when any of these is true:
 
 ---
 
-## 1. Owner-side bootstrap of the new org
+## 1. New edge keys and owner-side bootstrap of the new org
+
+### Make each edge's new keys
+
+For **each** edge host you keep, make a new edge key on the **offline laptop**:
+
+```bash
+docker run --rm ghcr.io/stardome-technology/stardome-sead/keygen --label edge --oid 0x12
+```
+
+Its `ID` is the **new edge id**: check that it differs from the host's old one.
+Save `ID`, `PUBLIC_KEY` and `SECRET_KEY` as
+[Step 1 — Generate keys](../README.md#step-1--generate-keys) describes.
+
+**`sead_v1.4.0` and later only:** make a new token key on **that edge host**,
+with the same command and `--label token`. Its `SECRET_KEY` never leaves the
+host; take only its `PUBLIC_KEY` to the offline laptop, for step 1c, and check
+that it differs from the new edge key's.
+
+On the host, write the new keys to files as
+[Key files](../README.md#key-files) describes, with the same owner and mode, but
+under **new names**, such as `keys/edge_signing_key_new.hex`,
+`keys/token_signing_key_new.hex` and `keys/token_public_key_new.hex`. Don't
+overwrite the old files: the running edge-service uses them until section 5, and
+going back needs them.
+
+### Sign the envelopes
 
 All signing in this section happens on the offline laptop, in a **new, empty
 directory**, so that the new key's `org-key-index.db` isn't mixed up with the
@@ -162,34 +216,34 @@ docker run --rm -v "$(pwd):/data" \
   --out-file /data/new_genesis.hex
 # Capture the printed "org_genesis event_id: <64-hex>" → NEW_GENESIS_EVENT_ID
 
-# 1b. Edge authorization for EACH edge you keep (one leaf per run)
+# 1b. Edge authorization for EACH new edge (one leaf per run)
 docker run --rm -v "$(pwd):/data" \
   ghcr.io/stardome-technology/stardome-sead/gen-bootstrap edge-authorization \
   --org-id <new_org_id_hex> \
   --org-signing-key <new_org_secret_key_hex> \
   --org-public-key <new_org_public_key_hex> \
   --genesis-event-id "$NEW_GENESIS_EVENT_ID" \
-  --edge-id <edge_id_hex> --edge-pk <edge_pk_hex> \
+  --edge-id <new_edge_id_hex> --edge-pk <new_edge_pk_hex> \
   --key-index-db /data/org-key-index.db \
-  --out-file /data/edge_auth_<edge_id_hex>.hex
+  --out-file /data/edge_auth_<new_edge_id_hex>.hex
 
-# 1c. sead_v1.4.0 and later only: authorize EACH kept edge's token key (one leaf
-#     per run). The token key itself doesn't change.
+# 1c. sead_v1.4.0 and later only: authorize EACH new edge's new token key (one
+#     leaf per run).
 #     gen-bootstrap doesn't print 1b's event_id: it is characters 27 to 90 of
 #     the envelope's hex, after a fixed prefix.
-cut -c1-26 edge_auth_<edge_id_hex>.hex    # must print a50165312e312e32020a035820
-EDGE_AUTH_EVENT_ID="$(cut -c27-90 edge_auth_<edge_id_hex>.hex)"
+cut -c1-26 edge_auth_<new_edge_id_hex>.hex    # must print a50165312e312e32020a035820
+EDGE_AUTH_EVENT_ID="$(cut -c27-90 edge_auth_<new_edge_id_hex>.hex)"
 docker run --rm -v "$(pwd):/data" \
   ghcr.io/stardome-technology/stardome-sead/gen-bootstrap token-signing-key-authorization \
   --org-id <new_org_id_hex> \
   --org-signing-key <new_org_secret_key_hex> \
   --org-public-key <new_org_public_key_hex> \
-  --edge-id <edge_id_hex> \
-  --token-public-key <token_pk_hex> \
+  --edge-id <new_edge_id_hex> \
+  --token-public-key <new_token_pk_hex> \
   --edge-authorization-event-id "$EDGE_AUTH_EVENT_ID" \
   --not-before "$(date +%s)" --not-after 0 \
   --key-index-db /data/org-key-index.db \
-  --out-file /data/token_auth_<edge_id_hex>.hex
+  --out-file /data/token_auth_<new_edge_id_hex>.hex
 # Capture the printed "token_signing_key_authorization event_id: <64-hex>"
 ```
 
@@ -212,8 +266,8 @@ is also the handoff artifact for step 4.
 POST the envelopes generated in step 1 to **every** node of the prerequisites,
 the IPFS node included, in the order 2a to 2c (the envelope bytes — and
 therefore the `event_id`s — are identical on every node). The old org stays
-active and its edges go on committing. Go on to the next step only when every
-reply to the current one says `"status":"accepted"`.
+active and its edges go on committing with their old keys. Go on to the next
+step only when every reply to the current one says `"status":"accepted"`.
 
 ```bash
 # 2a. New org genesis — every node
@@ -225,21 +279,21 @@ for NODE in https://edge-a.example.com:30080 https://edge-b.example.com:30080; d
 done
 # Expected: {"event_type":1,"event_type_name":"org_genesis","status":"accepted"}
 
-# 2b. Edge authorization (new key) — every node, every edge you keep
+# 2b. Edge authorization — every node, every new edge
 for NODE in https://edge-a.example.com:30080 https://edge-b.example.com:30080; do
   curl -sk -X POST "$NODE/events" \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer <node SEAD_AUTH_SECRET>" \
-    -d "{\"envelope_hex\": \"$(cat edge_auth_<edge_id_hex>.hex)\"}"
+    -d "{\"envelope_hex\": \"$(cat edge_auth_<new_edge_id_hex>.hex)\"}"
 done
 # Expected: {"event_type":10,"event_type_name":"edge_authorization","status":"accepted"}
 
-# 2c. sead_v1.4.0 and later only: token-key authorization — every node, every edge you keep
+# 2c. sead_v1.4.0 and later only: token-key authorization — every node, every new edge
 for NODE in https://edge-a.example.com:30080 https://edge-b.example.com:30080; do
   curl -sk -X POST "$NODE/events" \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer <node SEAD_AUTH_SECRET>" \
-    -d "{\"envelope_hex\": \"$(cat token_auth_<edge_id_hex>.hex)\"}"
+    -d "{\"envelope_hex\": \"$(cat token_auth_<new_edge_id_hex>.hex)\"}"
 done
 # Expected: {"event_type":12,"event_type_name":"token_signing_key_authorization","status":"accepted"}
 ```
@@ -250,8 +304,8 @@ Verify on **each** node:
 curl -sk https://<node>:30080/orgs/<new_org_id_hex> -H "Authorization: Bearer <secret>"
 # Expected: {"status":"active","org_pk_hex":"<new_org_pk_hex>"}
 
-curl -sk https://<node>:30080/edges/<new_org_id_hex>/<edge_id_hex> -H "Authorization: Bearer <secret>"
-# Expected: {"status":"authorized","edge_pk_hex":"<edge_pk_hex>"}
+curl -sk https://<node>:30080/edges/<new_org_id_hex>/<new_edge_id_hex> -H "Authorization: Bearer <secret>"
+# Expected: {"status":"authorized","edge_pk_hex":"<new_edge_pk_hex>"}
 
 # sead_v1.4.0 and later only:
 curl -sk https://<node>:30080/events/<token_key_authorization_event_id_64hex> -H "Authorization: Bearer <secret>"
@@ -279,8 +333,8 @@ commits still waiting. So let each edge finish first:
    It should reach `0`. Rows that an earlier restart dropped stay in the count:
    their time is older than that restart.
 
-Pins still waiting need no drain: the edge retries them after the switch, with
-tokens of the new org.
+Pins still waiting need no drain: they are in `edge.db`, and the edge retries
+them after the switch, with tokens of the new org and edge.
 
 On `sead_v1.4.0` and later, skip section 4 and go on with section 5.
 
@@ -347,13 +401,14 @@ reconcile manually (the higher index is the only safe state; see the
 
 ## 5. `.env` update + service recreation
 
-Update the node's `.env` (per edge) to the new identity:
+Keep a copy of the node's `.env`, then update it (per edge) to the new identity:
 
 | Variable | New value on rotation |
 |---|---|
 | `EDGE_ORG_ID` | the **new org id** |
-| `EDGE_ID` / `EDGE_SIGNING_KEY_FILE` | unchanged, unless you give the edge a new edge key |
-| `EDGE_TOKEN_SIGNING_KEY_FILE` / `EDGE_TOKEN_PUBLIC_KEY_FILE` | **unchanged** — after the token-key cutover the edge holds a per-edge token key, not the org key (see README, "Token-key cutover"); steps 1c and 2c authorize the same token key under the new org |
+| `EDGE_ID` | the **new edge id** of this host |
+| `EDGE_SIGNING_KEY_FILE` | the **new** edge key's file |
+| `EDGE_TOKEN_SIGNING_KEY_FILE` / `EDGE_TOKEN_PUBLIC_KEY_FILE` | `sead_v1.4.0` and later only: the **new** token key's files |
 | `EDGE_ORG_SIGNING_KEY_FILE` / `EDGE_ORG_PUBLIC_KEY_FILE` | before `sead_v1.4.0` only: the new org key's files |
 | `EDGE_AUTHORIZATION_EVENT_ID` | leave empty (auto-resolved from sead-core) or set to the new `edge_authorization` event id; with the old one, sead-core refuses every commit |
 | `GOSSIP_ORG_ID` | the **new org id** |
@@ -440,11 +495,11 @@ docker logs --since 5m "$(docker compose ps -q gossip-node)" 2>&1 | grep "topic 
 Run all gates on **every** edge before retiring the old org:
 
 1. **Org + edge status** (section 2 checks) show the **new** org active, with
-   the new `org_pk_hex`, and every edge you keep authorized under it.
+   the new `org_pk_hex`, and every new edge id authorized under it.
 
 2. **The new authority took.** Use the check for your release.
 
-   **`sead_v1.4.0` and later** — on every node, each edge has one active
+   **`sead_v1.4.0` and later** — on every node, each new edge has one active
    authorization and one active token key under the new org:
 
    ```bash
@@ -457,8 +512,8 @@ Run all gates on **every** edge before retiring the old org:
    done
    ```
 
-   The event ids must be those of steps 1b and 1c. Don't look for the new org
-   key in `edge.db`: it must not be there.
+   The edge ids must be the new ones, and the event ids those of steps 1b and
+   1c. Don't look for the new org key in `edge.db`: it must not be there.
 
    **Before `sead_v1.4.0`** — leaf ≥ 2 proof, the org-key handoff actually took:
 
@@ -475,9 +530,9 @@ Run all gates on **every** edge before retiring the old org:
 
 3. **Live commit flow** — start ingest again, trigger (or wait for) one
    `edge_commit` on the edge and confirm it is accepted by sead-core **under the
-   new org id** and pinned. The edge key signs the commit. The per-pin token is
-   signed by the edge's **token key** on `sead_v1.4.0` and later, and by the
-   **new** org key before it.
+   new org id and the new edge id** and pinned. The **new** edge key signs the
+   commit. The per-pin token is signed by the edge's **new token key** on
+   `sead_v1.4.0` and later, and by the **new** org key before it.
 
 4. **Cross-edge explorer check** — open each edge's explorer and confirm it
    shows the **peer edge's new commits** for the new org (identical head sets on
@@ -489,8 +544,9 @@ Run all gates on **every** edge before retiring the old org:
 
 The old org stays active until its own key revokes it. Revoking the org key
 alone isn't enough: its edge authorizations and token keys stay active. Only the
-old key can revoke them, and only **before** its own revocation. So each edge is
-revoked first (9a), and the org key last (9b).
+old key can revoke them, and only **before** its own revocation. So each old edge
+is revoked first (9a), and the org key last (9b). Revoke only **old** edge ids,
+from the prerequisites' list, never one made in section 1.
 
 **Wait until every node has the old org's data.** A node refuses a commit of a
 revoked edge, so one that lacks some of the old org's commits can't get them
@@ -550,17 +606,17 @@ On the offline laptop, in the directory of the **old** key's `org-key-index.db`,
 one run at a time:
 
 ```bash
-# 9a. Revoke EACH active edge of the old org, as listed in the prerequisites
+# 9a. Revoke EACH active OLD edge, as listed in the prerequisites
 docker run --rm -v "$(pwd):/data" \
   ghcr.io/stardome-technology/stardome-sead/gen-bootstrap edge-revocation \
   --org-id <old_org_id_hex> \
   --org-signing-key <old_org_secret_key_hex> \
   --org-public-key <old_org_public_key_hex> \
-  --edge-id <edge_id_hex> \
+  --edge-id <old_edge_id_hex> \
   --auth-event-id <old_edge_authorization_event_id_64hex> \
   --reason "org key rotation" \
   --key-index-db /data/org-key-index.db \
-  --out-file /data/edge_revoke_<edge_id_hex>.hex
+  --out-file /data/edge_revoke_<old_edge_id_hex>.hex
 
 # 9b. Revoke the old org key
 docker run --rm -v "$(pwd):/data" \
@@ -578,12 +634,12 @@ that never sees them keeps trusting the old org. Post 9b only when **every**
 node has accepted **every** envelope of 9a:
 
 ```bash
-# 9a — every node, every edge
+# 9a — every node, every old edge
 for NODE in https://edge-a.example.com:30080 https://edge-b.example.com:30080; do
   curl -sk -X POST "$NODE/events" \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer <node SEAD_AUTH_SECRET>" \
-    -d "{\"envelope_hex\": \"$(cat edge_revoke_<edge_id_hex>.hex)\"}"
+    -d "{\"envelope_hex\": \"$(cat edge_revoke_<old_edge_id_hex>.hex)\"}"
 done
 # Expected: {"event_type":11,"event_type_name":"edge_revocation","status":"accepted"}
 
@@ -599,20 +655,27 @@ done
 ```
 
 Verify on **each** node that nothing of the old org is active, and that the new
-org still is:
+org and its edges still are:
 
 ```bash
-curl -sk https://<node>:30080/edges/<old_org_id_hex>/<edge_id_hex> -H "Authorization: Bearer <secret>"
-# Expected: HTTP 404, "status":"unauthorized" — each edge of 9a
+curl -sk https://<node>:30080/edges/<old_org_id_hex>/<old_edge_id_hex> -H "Authorization: Bearer <secret>"
+# Expected: HTTP 404, "status":"unauthorized" — each old edge of 9a
 curl -sk https://<node>:30080/orgs/<old_org_id_hex> -H "Authorization: Bearer <secret>"
 # Expected: HTTP 404, "status":"inactive"
 curl -sk https://<node>:30080/orgs/<new_org_id_hex> -H "Authorization: Bearer <secret>"
 # Expected: HTTP 200, "status":"active" (when you retire first, only after section 2)
+curl -sk https://<node>:30080/edges/<new_org_id_hex>/<new_edge_id_hex> -H "Authorization: Bearer <secret>"
+# Expected: HTTP 200, "status":"authorized" (same exception)
 ```
 
 Then remove the old org id from `GOSSIP_OBSERVE_ORGS` on every node and recreate
-gossip-node, staggered as in section 7. This runbook doesn't cover a node that
-joins later and needs the old org's data.
+gossip-node, staggered as in section 7.
+
+**A node that joins later** can't get the old org's data from the network: it
+refuses every commit of a revoked edge. So a node joins **before** the rotation
+window, or takes the old org's data from a data-plane backup made before the
+rotation ([backup-runbook.md](backup-runbook.md)). This runbook doesn't cover it
+further.
 
 ## If something fails
 
@@ -628,21 +691,27 @@ joins later and needs the old org's data.
 - **Step 2c answers `ERR_MISSING_DEPENDENCY`:** step 2b has not landed on that
   node — POST it there, then 2c.
 - **edge-service finds no `edge_authorization` at start**, and waits or exits:
-  step 2b has not landed on that node, or `EDGE_ORG_ID` isn't the new org id.
-  Fix it, then `docker compose up -d edge-service`.
+  step 2b has not landed on that node, `EDGE_ORG_ID` isn't the new org id, or
+  `EDGE_ID` isn't the new edge id. Fix it, then
+  `docker compose up -d edge-service`.
 - **Commits refused with `ERR_ORG_BOUNDARY_VIOLATION`:** a broker still sends
   the old org id, or `EDGE_AUTHORIZATION_EVENT_ID` still names the old
   authorization. Fix it and recreate that service; the edge retries the refused
   commits only until it restarts, so send that data again.
+- **Commits refused with `ERR_INVALID_SIGNATURE`:** `EDGE_SIGNING_KEY_FILE`
+  still names the old edge key's file, or another edge's. Point it to the key
+  whose `ID` is `EDGE_ID`, recreate edge-service, and send that data again.
 - **Pins fail after the switch:** the new org isn't registered on the IPFS node,
   or, on `sead_v1.4.0` and later, step 2c is missing there — POST section 2
-  there.
-- **Before `sead_v1.4.0`, edge-service refuses to start with "high-water mark …
-  is ahead of DB index":** those releases keep one mark for all keys, and the
-  old org key's index can be higher than those of the keys now in use. Don't
-  edit or delete the mark. edge-service 1.4.2 and later explains it by the old
-  key's row: finish the [token-key cutover](token-key-cutover.md) on that node,
-  with the new org key.
+  there — or the token key files in `.env` aren't the new ones.
+- **edge-service refuses to start with "high-water mark … is ahead of DB
+  index":** expected with the new keys on `v0.1.0`, 1.4.0 and 1.4.1, which keep
+  one mark for all keys (see
+  [Which steps apply to your release](#which-steps-apply-to-your-release)).
+  Don't edit or delete the mark, and don't empty `edge.db`. On 1.4.0 or 1.4.1,
+  update edge-service to 1.4.2 or later. Before `sead_v1.4.0`, finish the
+  [token-key cutover](token-key-cutover.md) with the new org key and 1.4.2 or
+  later, which explains the old mark by the old keys' rows.
 - **9a answers `ERR_ORG_NOT_ACTIVE`:** the old org key is already revoked on that
   node, so its edges can't be revoked there anymore.
 - **Leaf index looks wrong at any point:** the rotation rule applies — the key
@@ -652,7 +721,7 @@ joins later and needs the old org's data.
 ---
 
 *These steps were checked against the source and have not been run end to end.
-The 2026-11-10 rotation of both lab edges, on an earlier release, also moved
-each org to a new org id, but gave each edge a new edge id too. Primitives and
-envelope formats: [bootstrap-genesis.md](bootstrap-genesis.md). VPS/mesh
-details: [setup-vps.md](setup-vps.md).*
+The 2026-11-10 rotation of both lab edges, on an earlier release, also used a
+new org id and new edge ids. Primitives and envelope formats:
+[bootstrap-genesis.md](bootstrap-genesis.md). VPS/mesh details:
+[setup-vps.md](setup-vps.md).*
