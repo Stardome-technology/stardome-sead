@@ -170,6 +170,15 @@ curl -sk https://<node>:30080/edges/<org_id_hex>/<edge_id_hex> -H "Authorization
 
 ## 4. Index handoff — merge `org-key-index.db` into each edge's `edge.db`
 
+> **⚠️ Pre-cutover releases only (before `sead_v1.4.0`).** A v1.4.0
+> edge-service has no org signer and never opens an org-key row, so the
+> handoff below must **not** be done: `org-key-index.db` persists the org
+> key's full secret key (`{index, sk}`), the offline machine keeps signing
+> with it after the cutover (token-key authorizations, revocations,
+> rotations), and a copy on the edge would put the org's secret on an
+> internet-facing node and fork the signer state. Keep the index DB on the
+> offline machine. Everything in this section documents the pre-1.4.0 handoff.
+
 Each edge-service must resume the **new** org key at the first leaf *after* the
 bootstrap runs consumed theirs. Copy the rows of `org-key-index.db` (step 1)
 into the edge's `edge.db` `key_index` table **before** restarting edge-service
