@@ -27,7 +27,7 @@ apply to it once it is.
 
 | Tag | Names | Moves | A node pins it |
 |-----|-------|-------|----------------|
-| `X.Y.Z`, such as `1.4.0` | a release | never | yes, with its digest |
+| `X.Y.Z`, such as `1.4.2` | a release | never | yes, with its digest |
 | `latest` | the newest build of `main` | on every push to `main` | never |
 | `<tag>-amd64`, `<tag>-arm64` | one architecture's image for `<tag>` | with `<tag>` | never |
 

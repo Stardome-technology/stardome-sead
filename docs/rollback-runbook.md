@@ -1,31 +1,51 @@
 # Edge Node Rollback Runbook
 
-This procedure takes a node back to the image digests it ran before an
-[update to new image digests](update-runbook.md#update-to-new-image-digests),
-and, when needed, restores the databases from the snapshots that update took
-first. Use it when, after the update, a service doesn't turn healthy within 5
-minutes, a table lost rows, or the new version misbehaves.
+This procedure takes a node back to the release it ran before an
+[update to a release](update-runbook.md#update-to-a-release), and, when
+needed, restores the databases from the snapshots that update took first. Use
+it when, after the update, a service doesn't turn healthy within 5 minutes, a
+table lost rows, or the new version misbehaves.
 
-The sequence is: **find the update's backup → check out the pre-update commit
-→ pull → `up -d --wait` → verify → restore the snapshots, only when needed.**
+The sequence is: **find the update's backup and name the release → check out
+the pre-update commit → pull → `up -d --wait` → verify → restore the
+snapshots, only when needed.**
 
-> **Scope.** This covers going back to the previous digests within the same
+> **Scope.** This covers going back to the previous release within the same
 > release line, where the node's `.env`, keys and Compose services stay as
 > they are.
 >
+> **Every node rolls back only to `1.4.2` or later**, whenever its edge was
+> enrolled.
+>
+> - **Why `1.4.2`.** `1.4.0` and `1.4.1` are deprecated: don't install them,
+>   not even to go back. Their edge-service checks the single high-water mark
+>   in `edge.db.hwm`, and can refuse to start on any edge whose `edge.db` holds
+>   another key's row above the edge key's
+>   ([stardome-sead#79](https://github.com/Stardome-technology/stardome-sead/issues/79)).
+>   `1.4.2` keeps one mark per key but leaves `edge.db.hwm` in place, so going
+>   back to `1.4.1` can bring the refusal back.
+> - **No earlier release yet.** Until a release after `1.4.2` ships, no node
+>   has an earlier release to go back to.
+> - **When you can't roll back, or doubt that you should,** fix forward: update
+>   to a later release that fixes the problem, as
+>   [Update to a release](update-runbook.md#update-to-a-release) describes. When
+>   the node can't be repaired that way, follow
+>   [replace-lost-node-runbook.md](replace-lost-node-runbook.md).
+> - **What a rollback covers.** It serves the node's data plane, `sead.db`,
+>   `sourcedata.db` and `pin-service.db`. It never restores, copies or edits
+>   `edge.db`.
+>
 > **A rollback never crosses the
-> [token-key cutover](token-key-cutover.md).** A node on
-> `sead_v1.4.0` or later rolls back only to an earlier digest at or after
-> `1.4.0`, never to a release before it. A `1.4.0` edge holds no org key, so
-> older images can't sign; putting the org key back would reuse org-key
-> leaves, since that edge's org-key index stopped at the cutover while the
-> other edges advanced theirs. A `1.4.0` sead-core keeps accepting tokens
-> signed with the org key until they expire, so a fleet that mixes releases
-> works while it moves forward.
+> [token-key cutover](token-key-cutover.md)**, which came with `1.4.0`.
+> A `1.4.0` edge holds no org key, so older images can't sign; putting the org
+> key back would reuse org-key leaves, since that edge's org-key index stopped
+> at the cutover while the other edges advanced theirs. A `1.4.0` sead-core
+> keeps accepting tokens signed with the org key until they expire, so a fleet
+> that mixes releases works while it moves forward.
 
 ## Prerequisites
 
-- The update ran as [update-runbook.md](update-runbook.md#update-to-new-image-digests)
+- The update ran as [update-runbook.md](update-runbook.md#update-to-a-release)
   describes, so its backup folder holds the snapshots, `pre-update-commit`,
   `pre-update-images` and `row-counts-before`.
 - Docker with the Compose plugin, and the `sqlite3` CLI on the host.
@@ -35,18 +55,26 @@ The sequence is: **find the update's backup → check out the pre-update commit
   need root, so they use `sudo`.
 - A node not yet enrolled keeps `GATEWAY_HEALTH_BACKENDS=sead-core,storage,source-data`
   in `.env` through the rollback, as through the update; see the note in
-  [Update to new image digests](update-runbook.md#prerequisites).
+  [Update to a release](update-runbook.md#prerequisites).
 
-## 1. Find the update's backup
+## 1. Find the update's backup and name the release
 
 ```bash
 BACKUP=/var/backups/sead/<UTC timestamp>   # the folder the update's step 1 printed
 ls "$BACKUP"
+cat "$BACKUP/pre-update-images"
+RELEASE=<X.Y.Z>   # the release to go back to, as pre-update-images names it
+grep '/stardome-sead/' "$BACKUP/pre-update-images" | grep -vF ":$RELEASE@sha256:"   # must print nothing
 ```
 
 The folder must hold `pre-update-commit`, `pre-update-images`,
 `row-counts-before`, `sead.db` and `sourcedata.db`, and `pin-service.db` when
 pin-service had created it before the update. It never holds `edge.db`.
+
+`pre-update-images` names each image as `X.Y.Z@sha256:<digest>`. The release to
+go back to is the one its SEAD images share; the gateway has its own. When it
+is earlier than `1.4.2`, stop here: the Scope note says why, and what to do
+instead.
 
 ## 2. Check out the pre-update commit
 
@@ -55,16 +83,16 @@ git switch --detach "$(cat "$BACKUP/pre-update-commit")"
 diff <(sort "$BACKUP/pre-update-images") <(docker compose config --images | sort)
 ```
 
-`diff` must print nothing: Compose now resolves the same image references, with
-digests, that the node ran before the update. If `git switch` stops on local
-changes, see the working-tree check in the update's prerequisites; never
-`git clean`, since `keys/` holds the edge signing key.
+`diff` must print nothing: Compose now resolves the same image references, each
+with its release and digest, that the node ran before the update. If
+`git switch` stops on local changes, see the working-tree check in the update's
+prerequisites; never `git clean`, since `keys/` holds the edge signing key.
 
 The clone is now on a detached HEAD. The next update starts with
-`git switch main`, then follows [Update to new image digests](update-runbook.md#update-to-new-image-digests)
-from step 1.
+`git switch main`, then follows [Update to a release](update-runbook.md#update-to-a-release)
+from its start.
 
-## 3. Pull the previous images
+## 3. Pull the previous release's images
 
 ```bash
 docker compose pull
@@ -93,8 +121,9 @@ Define `row_counts` as in the update's
   `healthy`, and gossip-node `running`: sead-core, pin-service,
   source-data-service, the gateway and gossip-node, plus edge-service on an
   enrolled node.
-- **Running the previous digests:** the `diff` from step 2, run again, prints
-  nothing.
+- **Running the previous release:** the `diff` from step 2, run again, prints
+  nothing, and `docker compose ps --format '{{.Service}} {{.Image}}'` shows
+  every SEAD service on `$RELEASE`.
 - **No table lost a row** against the update's starting counts:
 
   ```bash
@@ -112,7 +141,7 @@ Define `row_counts` as in the update's
 
   A table the newer version added through its schema migration, such as
   `token_keys` in `sead.db`, still shows in `diff` as an added line: going back
-  to older digests doesn't undo a migration. That is not a loss.
+  to an older release doesn't undo a migration. That is not a loss.
 
 When every check passes, the rollback is done, and the databases keep every
 row written since the update. Restore the snapshots only when step 6 says so.
@@ -122,7 +151,7 @@ row written since the update. Restore the snapshots only when step 6 says so.
 Restore `sead.db` and `sourcedata.db`, and `pin-service.db` when `$BACKUP`
 holds it, when:
 
-- a service doesn't turn healthy on the previous digests, and its logs show
+- a service doesn't turn healthy on the previous release, and its logs show
   it can't use the database the newer version migrated;
 - the `awk` check prints a `LOST:` line; or
 - the newer version wrote data that the previous one must not keep.
