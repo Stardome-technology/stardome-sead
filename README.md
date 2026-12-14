@@ -1027,10 +1027,12 @@ your edge. The easiest way is using the `gen-bootstrap` tool, which
 builds and signs the CBOR envelopes for you.
 
 > **⚠️ Pass `--key-index-db` on every `gen-bootstrap` signing command for one
-> org key.** XMSS is one-time: `org-genesis` and `edge-authorization` are two
-> signatures under the same org key and **must** use distinct leaf indices.
+> org key.** XMSS is one-time: `org-genesis`, `edge-authorization` and
+> `token-signing-key-authorization` are separate signatures under the same org
+> key and **must** use distinct leaf indices.
 > Point every signing command (`org-genesis`, `edge-authorization`,
-> `org-key-revoke`) at the **same** `--key-index-db /data/org-key-index.db`
+> `token-signing-key-authorization`, `org-key-revoke`) at the **same**
+> `--key-index-db /data/org-key-index.db`
 > file (inside a mounted directory) and run them **serialized** — the store
 > advances the leaf index across runs (0, 1, …). Running the commands without
 > a shared store signs both at leaf 0 and **permanently compromises the org
@@ -1350,7 +1352,61 @@ curl $CURL_TLS -X POST https://localhost:30080/events \
 The envelope is signed by the **org key** (the same one registered in
 step 3b). This proves the org authorizes this edge.
 
-### Envelope structure (both events)
+### 3c-bis — Authorize the token key (TokenSigningKeyAuthorization)
+
+Since the token-key cutover (`sead_v1.4.0`) the edge signs every pin/auth
+token with its **per-edge token key** (generated in [Step 1](#step-1--generate-keys),
+mounted at `EDGE_TOKEN_SIGNING_KEY_FILE`). That key must be **authorized by
+the org root** before edge-service can mint accepted tokens — without it,
+pinning fails with invalid-token errors even though enrollment looks green.
+Sign it on the offline laptop with the **same `--key-index-db`**, after the
+3c signing run has exited (one signer, one index, sequential runs):
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd):/data" \
+  ghcr.io/stardome-technology/stardome-sead/gen-bootstrap token-signing-key-authorization \
+  --org-id <org_id_hex> \
+  --org-signing-key <org_secret_key_hex> \
+  --org-public-key <org_public_key_hex> \
+  --edge-id <edge_id_hex> \
+  --token-public-key <token_public_key_hex> \
+  --edge-authorization-event-id <edge_authorization_event_id_64hex> \
+  --not-before "$(date +%s)" \
+  --not-after 0 \
+  --key-index-db /data/org-key-index.db \
+  --out-file /data/token-key-authorization.hex
+```
+
+> `--edge-authorization-event-id` is the event_id of the envelope signed in
+> 3c (capture it from the POST response or recompute from `envelope.hex`);
+> it is written into `dependency_refs` (field 94) so the token authorization
+> is anchored to this edge's authorization. `--not-before`/`--not-after` have
+> **no defaults** here — pass them explicitly (`0` = no expiry).
+
+POST it like the previous envelopes:
+
+```bash
+# CURL_TLS: "-k" for self-signed/isolated, "" or "--cacert <ca.crt>" for public/private CA
+curl $CURL_TLS -X POST https://localhost:30080/events \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SEAD_AUTH_SECRET" \
+  -d "{\"envelope_hex\": \"$(cat token-key-authorization.hex)\"}"
+```
+
+Verify it landed:
+
+```bash
+curl $CURL_TLS https://localhost:30080/events/<token_key_authorization_event_id_64hex> \
+  -H "Authorization: Bearer $SEAD_AUTH_SECRET"
+# Expected: HTTP 200, the stored event
+```
+
+The same procedure, per edge, is step 3 of
+[docs/replace-lost-node-runbook.md](docs/replace-lost-node-runbook.md); the
+cutover ordering rules are in
+[docs/token-key-cutover.md](docs/token-key-cutover.md).
+
+### Envelope structure (all three events)
 
 Every event is wrapped in a `SeadEnvelope`. The `gen-bootstrap` tool
 builds this for you, but here is what it contains:
@@ -1358,7 +1414,7 @@ builds this for you, but here is what it contains:
 ```json
 {
   "protocol_version": "1.1.2",
-  "event_type": <1 or 10>,
+  "event_type": <1, 10 or 12>,
   "event_id": <32 bytes hex>,
   "body": <canonical CBOR bytes hex>,
   "signature": <XMSS signature bytes hex>
@@ -1368,7 +1424,7 @@ builds this for you, but here is what it contains:
 | CBOR key | Field | Type | Description |
 |----------|-------|------|-------------|
 | `1` | `protocol_version` | text string | Always `"1.1.2"` |
-| `2` | `event_type` | unsigned int | `1` = OrgGenesis, `10` = EdgeAuthorization |
+| `2` | `event_type` | unsigned int | `1` = OrgGenesis, `10` = EdgeAuthorization, `12` = TokenSigningKeyAuthorization |
 | `3` | `event_id` | bytes (32) | SHAKE256 hash of canonical CBOR of the body |
 | `4` | `body` | bytes | Canonical CBOR of the inner event body |
 | `5` | `signature` | bytes | XMSS signature over `{event_type, event_id}` |
@@ -1388,7 +1444,8 @@ curl $CURL_TLS https://localhost:30080/edges/<org_id_hex>/<edge_id_hex> \
 
 ### 3d — Bring up edge-service
 
-The org and edge are now enrolled. **Do not copy `org-key-index.db` to the
+The org and edge are now enrolled and the token key is authorized (3c-bis).
+**Do not copy `org-key-index.db` to the
 edge.** From `sead_v1.4.0` edge-service has no org signer: it signs with the
 edge key and the token key only, never opens an org-key row, and creates its
 own `edge.db` on first start. The index DB persists the org key's **full
