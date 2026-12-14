@@ -2,7 +2,7 @@
 
 > Steady-state summary for new deployments: README,
 > [Token-key cutover](../README.md#token-key-cutover-sead_v140). This doc is
-> the deep reference: history, the per-edge cutover order, the 1.4.0/1.4.1
+> the deep reference: history, the cutover order, the 1.4.0/1.4.1
 > start refusal, and the high-water-mark migration.
 
 ## What changed
@@ -28,7 +28,7 @@ a v1.4.0 sead-core still validates `sead_v1.3.0` / org-signed tokens until they
 expire, while edges sign new tokens with their per-edge key. Nothing can be
 re-added on the edge to bridge the two.
 
-## Cutover order per edge (ordered, no flag day)
+## Cutover order (all edges of an org together)
 
 0. **sead-core 1.4.2 or later on ALL nodes first** — a v1.3.0 core answers
    `501` to the `token_signing_key_authorization` event type.
@@ -40,9 +40,35 @@ re-added on the edge to bridge the two.
    `token_signing_key_authorization` for the edge's token public key (org root,
    offline laptop — never mounted on the edge). The signing runs share the one
    canonical `--key-index-db` on the laptop
-   ([bootstrap-genesis.md](bootstrap-genesis.md#1-bootstrap-with-a-shared-key-index-db));
+   ([bootstrap-genesis.md](bootstrap-genesis.md#1-bootstrap-with-a-shared---key-index-db));
    do **not** copy that DB to the edge — it holds the org key's full secret
    key and the laptop keeps signing with it.
+
+   > **⚠️ The laptop's index can be behind.** An edge that ran a release before
+   > `sead_v1.4.0` signed with the org key too, and kept that key's index in its
+   > own `edge.db`. Signing from the laptop's DB can then reuse a leaf, which
+   > leaks the org key. If any edge of the org ran such a release, bring the DB
+   > up to date before you sign:
+   >
+   > 1. Stop edge-service on **every** edge of the org
+   >    (`docker compose stop edge-service`), and keep it stopped until step 3
+   >    starts 1.4.2 or later there with the token key. An earlier release would
+   >    sign with the org key again, and the index you read would be behind.
+   > 2. Read the org key's `idx` in every `edge.db` and in the laptop's DB, as
+   >    [Find an unused leaf of the old key](org-key-rotation.md#find-an-unused-leaf-of-the-old-key)
+   >    describes, with this org's id as `<old_org_id_hex>`. If the `edge.db` of
+   >    an edge that signed with the org key is gone or was restored from a
+   >    backup, don't sign: [rotate the org key](org-key-rotation.md) instead.
+   > 3. If the highest `idx` is an edge's, export that **whole row** with that
+   >    section's command, and use the exported file as the laptop's
+   >    `--key-index-db`. Don't edit `idx` by hand: the row also holds the secret
+   >    key's state (`sk`), and the signer resumes from that.
+   > 4. Sign **every** edge's authorization from that one DB, one run at a time.
+   >
+   > Any copy of an `edge.db` or of that row holds the org's **secret key**: keep
+   > it at mode `0600`, and delete it after use. Only the laptop's DB stays: every
+   > later signature with the org key continues from it.
+
 3. **Deploy edge-service 1.4.2 or later with the token key only** and verify:
    ingest, pin, and IPFS `/auth/verify` green on the token shape. The edge holds
    no org key material at any point in this procedure.

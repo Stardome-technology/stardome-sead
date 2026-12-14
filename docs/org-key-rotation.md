@@ -598,7 +598,8 @@ key's latest index state. `gen-bootstrap` reads it from the old key's
   may then reuse a leaf. **Skip 9a and sign only 9b**, with the file you have
   or, with none, a new one that `--key-index-db` creates, then sign nothing else
   with the old key. The old org's edges stay authorized under the old org id,
-  and nothing can revoke them later.
+  and nothing can revoke them later. Signing 9b while the index is in doubt is
+  an accepted risk.
 
 ### Sign and post the revocations
 
