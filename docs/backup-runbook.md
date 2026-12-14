@@ -114,9 +114,9 @@ Before the volume migration has run on a node, this script cannot be used
 snapshot is the manual copy in step 6 of the one-off migration,
 [Snapshot the old shared volume](update-runbook.md#6-snapshot-the-old-shared-volume-backup-before-migrate).
 
-The routine update to new image digests runs this script as its first step,
-and keeps the update's starting point and row counts beside the snapshots:
-[Update to new image digests](update-runbook.md#update-to-new-image-digests).
+The routine update to a release runs this script as its first step, and keeps
+the update's starting point and row counts beside the snapshots:
+[Update to a release](update-runbook.md#update-to-a-release).
 
 ## Restoring a covered database
 

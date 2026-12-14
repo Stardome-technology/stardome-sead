@@ -3,11 +3,11 @@
 This runbook holds two procedures for an **already-deployed edge node**.
 Which one a node follows depends on its volumes:
 
-- **[Update to new image digests](#update-to-new-image-digests):** the routine
-  update, for a node whose databases are on the per-service volumes
-  (`sead_core_data`, `edge_data`, `pin_data`, `sourcedata_data`). The stack
-  keeps running until the last step, which recreates only the services whose
-  image changed. To go back to the previous digests afterwards, follow
+- **[Update to a release](#update-to-a-release):** the routine update, for a
+  node whose databases are on the per-service volumes (`sead_core_data`,
+  `edge_data`, `pin_data`, `sourcedata_data`). The stack keeps running until
+  the last step, which recreates only the services whose image changed. To go
+  back to the previous release afterwards, follow
   [rollback-runbook.md](rollback-runbook.md).
 - **[One-off: shared volume → per-service volumes](#one-off-shared-volume--per-service-volumes):**
   a node still on the old shared `stardome-sead_sead_data` volume follows
@@ -25,16 +25,22 @@ lists only `stardome-sead_sead_data` still needs the one-off migration.
 > [Across the token-key cutover](#across-the-token-key-cutover-sead_v140)
 > before you start.
 
-## Update to new image digests
+## Update to a release
 
-`compose.production.yaml` pins every image by digest, so a node runs the same
-build until a new commit changes a digest. This procedure moves a node to the
-digests a newer commit of this repository pins, and checks that no database
-lost a row. It doesn't stop the stack first: `docker compose up -d` recreates
-only the services whose image or configuration changed.
+`compose.production.yaml` pins every image as `X.Y.Z@sha256:<digest>`: the
+release, and the digest that release's tag names
+([image-tags.md](image-tags.md#what-a-node-pins)). A node runs the same build
+until a new commit pins another release. This procedure moves a node to the
+release you name, which a newer commit of this repository pins, and checks that
+no database lost a row. It doesn't stop the stack first: `docker compose up -d`
+recreates only the services whose image or configuration changed.
 
-The sequence is: **backup → record the starting point → count rows → pull →
-`up -d --wait` → verify.**
+The **release** here is the one the five SEAD images share: sead-core,
+edge-service, pin-service, source-data-service and gossip-node. The gateway has
+its own releases, so its version differs; the same commit pins it too.
+
+The sequence is: **name the release → backup → record the starting point →
+count rows → pull → `up -d --wait` → verify.**
 
 ### Prerequisites
 
@@ -64,6 +70,20 @@ The sequence is: **backup → record the starting point → count rows → pull 
 >
 > Keep the line through the update. Remove it once the node is enrolled and
 > edge-service runs, so the gateway checks edge-service again.
+
+### Name the release
+
+Set the release to update to, such as `1.4.2`, in the shell you use for the
+rest of the procedure, and list the releases the node runs now:
+
+```bash
+RELEASE=1.4.2   # the release to update to
+grep 'image:' compose.production.yaml
+```
+
+When edge-service moves from a release before `1.4.0` to `1.4.0` or later,
+follow [Across the token-key cutover](#across-the-token-key-cutover-sead_v140)
+too.
 
 ### 1. Back up the databases
 
@@ -100,7 +120,7 @@ After the update, `$BACKUP` holds:
 |------|-------|
 | `sead.db`, `sourcedata.db`, `pin-service.db` | the pre-update snapshots, from step 1; `pin-service.db` once pin-service has created it |
 | `pre-update-commit` | the commit the node ran before the update |
-| `pre-update-images` | the image references, with digests, that commit pins |
+| `pre-update-images` | the image references that commit pins, each with its release and digest |
 | `row-counts-before`, `row-counts-after` | each table's row count before and after, from steps 3 and 6 |
 
 ### 3. Count every table's rows
@@ -129,14 +149,20 @@ A node not yet enrolled has no `edge.db`, and prints `edge.db - absent`.
 
 ```bash
 git pull --ff-only
-git diff "$(cat "$BACKUP/pre-update-commit")" -- compose.production.yaml   # the digests that change
+git diff "$(cat "$BACKUP/pre-update-commit")" -- compose.production.yaml   # the releases and digests that change
+grep 'image:.*/stardome-sead/' compose.production.yaml | grep -vF ":$RELEASE@sha256:"   # must print nothing
 docker compose pull
 ```
 
-The `pull` fetches the new digests while the stack still runs, so a registry or
-network failure shows here, before any service restarts. If `git pull` stops
-on local changes, go back to the working-tree check in the prerequisites; never
-`git clean`, since `keys/` holds the edge signing key.
+The last `grep` prints each SEAD image the new commit pins at another release
+than `$RELEASE`. When it prints a line, stop before the `docker compose pull`:
+the node would move to a release you didn't name.
+
+The `docker compose pull` fetches the release's images while the stack still
+runs, so a registry or network failure shows here, before any service
+restarts. If `git pull` stops on local changes, go back to the working-tree
+check in the prerequisites; never `git clean`, since `keys/` holds the edge
+signing key.
 
 ### 5. Recreate the services
 
@@ -157,8 +183,9 @@ project's volumes with their databases.
   `healthy`, and gossip-node `running`: sead-core, pin-service,
   source-data-service, the gateway and gossip-node, plus edge-service on an
   enrolled node.
-- **Running the new digests:** `docker compose config --images` matches the
-  digests `compose.production.yaml` now pins.
+- **Running the release:** `docker compose ps --format '{{.Service}} {{.Image}}'`
+  shows every SEAD service on `$RELEASE`, with the digest
+  `compose.production.yaml` now pins.
 - **No table lost a row:**
 
   ```bash
@@ -179,16 +206,19 @@ project's volumes with their databases.
   same count after. Two differences are expected and not a loss: a node that
   kept taking events shows more rows, and a new version may add tables
   through its schema migration, which `diff` shows as added lines, such as
-  `token_keys` in `sead.db`, which sead-core creates from `1.4.0` on. A `LOST:`
-  line, for a table with fewer rows or one that is gone, means the update lost
-  data: stop, and don't take further writes until it is understood.
+  `token_keys` in `sead.db`, which sead-core creates from `1.4.0` on, or
+  `cid_mappings` in `pin-service.db`, where `pin-service.db - absent` stood
+  before. A `LOST:` line, for a table with fewer rows or one that is gone,
+  means the update lost data: stop, and don't take further writes until it is
+  understood.
 
   The update reads `edge.db` but never writes or copies it, so its row counts
   and its key index carry on as before.
 
 If a service doesn't turn healthy within 5 minutes, or a table lost rows, the
-pre-update commit, images and snapshots are all in `$BACKUP`: roll back as
-[rollback-runbook.md](rollback-runbook.md) describes.
+pre-update commit, images and snapshots are all in `$BACKUP`: roll back to the
+previous release as [rollback-runbook.md](rollback-runbook.md) describes, when
+its Scope note allows that release.
 
 ## Across the token-key cutover (`sead_v1.4.0`)
 
@@ -196,7 +226,7 @@ From `1.4.0` on, edge-service signs auth tokens with a per-edge token key
 instead of the org key, and has no org-key flags. A node whose edge-service
 runs a release before `1.4.0`, with `EDGE_ORG_SIGNING_KEY_FILE` and
 `EDGE_ORG_PUBLIC_KEY_FILE` in its `.env`, crosses this cutover when it moves to
-the `1.4.0` digests or later. To tell, run `docker compose config --images`
+release `1.4.0` or later. To tell, run `docker compose config --images`
 before the pull: an edge-service tag before `1.4.0`, such as `0.1.0`, means
 the update crosses it.
 
@@ -215,7 +245,9 @@ names.
   runs it at its first start on `1.4.0`, whether or not the node's edge has
   crossed the cutover yet.
 - A node that has crossed the cutover never rolls back to a release before
-  it: see [rollback-runbook.md](rollback-runbook.md).
+  it, and one whose edge was enrolled before the cutover rolls back only to
+  `1.4.2` or later: see the Scope note in
+  [rollback-runbook.md](rollback-runbook.md).
 
 ## One-off: shared volume → per-service volumes
 
