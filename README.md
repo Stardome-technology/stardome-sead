@@ -1434,9 +1434,9 @@ same `org_id`: revoke-then-genesis) are in
 What a new deployment needs to know: the edge holds **no org key**. edge-service
 signs per-pin auth tokens with a **per-edge token key**
 (`EDGE_TOKEN_SIGNING_KEY_FILE` + public), generated for that edge and authorized
-offline by the org root, which never leaves the laptop. Requires edge-service ≥
-`sead_v1.4.0`; there is **no edge-side dual-key window** — the org-key flags
-were removed with the org signer.
+offline by the org root, which never leaves the laptop. Deploy edge-service
+1.4.2 or later: 1.4.0 and 1.4.1 are deprecated. There is **no edge-side
+dual-key window** — the org-key flags were removed with the org signer.
 
 The full history, the per-edge cutover order, the 1.4.0/1.4.1 start refusal,
 and the high-water-mark migration at the first 1.4.2 start are in

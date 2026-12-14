@@ -15,9 +15,11 @@ This stack's compose and `.env.example` are at the **post-cutover** steady
 state: `EDGE_TOKEN_SIGNING_KEY_FILE` (+ public) replace both
 `EDGE_ORG_SIGNING_KEY_FILE` and `EDGE_ORG_PUBLIC_KEY_FILE`.
 
-**Requires edge-service ≥ the sead_v1.4.0 release.** Nodes still running the
-`0.1.0` images must keep the org-key configuration until they upgrade (the old
-binary does not understand the token-key flags).
+**Deploy edge-service 1.4.2 or later.** The token key came with `sead_v1.4.0`,
+but 1.4.0 and 1.4.1 are deprecated
+([Do not install 1.4.0 or 1.4.1](#do-not-install-140-or-141)). Nodes still
+running the `0.1.0` images must keep the org-key configuration until they
+upgrade (the old binary does not understand the token-key flags).
 
 **There is no edge-side dual-key window.** A v1.4.0 edge-service has **no org
 key flags at all** — they were removed with the org signer, and the binary
@@ -28,8 +30,8 @@ re-added on the edge to bridge the two.
 
 ## Cutover order per edge (ordered, no flag day)
 
-0. **sead-core ≥ v1.4.0 on ALL nodes first** — a v1.3.0 core answers `501` to
-   the `token_signing_key_authorization` event type.
+0. **sead-core 1.4.2 or later on ALL nodes first** — a v1.3.0 core answers
+   `501` to the `token_signing_key_authorization` event type.
 1. **Mint a fresh token keypair per edge** (`keygen --label token`, OID
    `0x12`) — a distinct XMSS tree from the edge DAG key and the org root. The
    token key lives only on that edge; it never needs to exist on the offline
@@ -41,23 +43,26 @@ re-added on the edge to bridge the two.
    ([bootstrap-genesis.md](bootstrap-genesis.md#1-bootstrap-with-a-shared-key-index-db));
    do **not** copy that DB to the edge — it holds the org key's full secret
    key and the laptop keeps signing with it.
-3. **Deploy the v1.4.0 edge-service with the token key only** and verify:
+3. **Deploy edge-service 1.4.2 or later with the token key only** and verify:
    ingest, pin, and IPFS `/auth/verify` green on the token shape. The edge holds
    no org key material at any point in this procedure.
 4. **Confirm the org root is absent** from the edge (`ps` / mount check) and
    that ingest + `/auth/verify` stay green. This is the payoff, verified
    hardest.
 
-## Do not stop on 1.4.0 or 1.4.1
+## Do not install 1.4.0 or 1.4.1
 
-An edge enrolled **before** the cutover must not be brought to edge-service
-**1.4.0 or 1.4.1**: both refuse to start when the org key's row in `edge.db`'s
-`key_index` is higher than the edge key's — the state every pre-cutover edge
-is in — as [stardome-sead#79](https://github.com/Stardome-technology/stardome-sead/issues/79)
-describes. Pin images **1.4.2 or later**, which handle the old shared
-high-water mark (next section). A node that has crossed the cutover never
-rolls back to a commit before it
-([rollback-runbook.md](rollback-runbook.md)).
+**1.4.0 and 1.4.1 are deprecated for every node**, whenever its edge was
+enrolled: don't install them, update to them or roll back to them. Their
+edge-service checks one high-water mark for the whole of `edge.db`, and can
+refuse to start when `edge.db`'s `key_index` holds another key's row above the
+edge key's. An edge that ran a release before the cutover is the usual case,
+since the org key's row stays in its `edge.db`
+([stardome-sead#79](https://github.com/Stardome-technology/stardome-sead/issues/79)).
+
+Pin images **1.4.2 or later**, which keep one mark per key and handle the old
+shared one (next section). A node never rolls back to a release before 1.4.2,
+nor across the cutover ([rollback-runbook.md](rollback-runbook.md)).
 
 ## High-water mark at the first 1.4.2 start
 

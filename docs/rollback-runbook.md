@@ -14,31 +14,34 @@ snapshots, only when needed.**
 > release line, where the node's `.env`, keys and Compose services stay as
 > they are.
 >
-> **A rollback never crosses the
-> [token-key cutover](token-key-cutover.md).** Past the cutover, the earliest
-> release a node may go back to depends on when its edge was enrolled:
+> **Every node rolls back only to `1.4.2` or later**, whenever its edge was
+> enrolled.
 >
-> | Node | Rolls back only to |
-> |------|--------------------|
-> | its edge was enrolled before the cutover, on a release before `1.4.0` | `1.4.2` or later |
-> | first installed at `1.4.0` or later | `1.4.0` or later |
->
-> - **Why `1.4.2`.** edge-service `1.4.0` and `1.4.1` check the single
->   high-water mark in `edge.db.hwm`, which the org key may have pushed above
->   the edge key's index before the cutover, and then refuse to start
+> - **Why `1.4.2`.** `1.4.0` and `1.4.1` are deprecated: don't install them,
+>   not even to go back. Their edge-service checks the single high-water mark
+>   in `edge.db.hwm`, and can refuse to start on any edge whose `edge.db` holds
+>   another key's row above the edge key's
 >   ([stardome-sead#79](https://github.com/Stardome-technology/stardome-sead/issues/79)).
 >   `1.4.2` keeps one mark per key but leaves `edge.db.hwm` in place, so going
 >   back to `1.4.1` can bring the refusal back.
-> - **No earlier release yet.** Until a release after `1.4.2` ships, a node
->   whose edge was enrolled before the cutover has no earlier release to go
->   back to.
+> - **No earlier release yet.** Until a release after `1.4.2` ships, no node
+>   has an earlier release to go back to.
+> - **When you can't roll back, or doubt that you should,** fix forward: update
+>   to a later release that fixes the problem, as
+>   [Update to a release](update-runbook.md#update-to-a-release) describes. When
+>   the node can't be repaired that way, follow
+>   [replace-lost-node-runbook.md](replace-lost-node-runbook.md).
+> - **What a rollback covers.** It serves the node's data plane, `sead.db`,
+>   `sourcedata.db` and `pin-service.db`. It never restores, copies or edits
+>   `edge.db`.
 >
-> **Why never before `1.4.0`.** A `1.4.0` edge holds no org key, so older
-> images can't sign; putting the org key back would reuse org-key leaves,
-> since that edge's org-key index stopped at the cutover while the other edges
-> advanced theirs. A `1.4.0` sead-core keeps accepting tokens signed with the
-> org key until they expire, so a fleet that mixes releases works while it
-> moves forward.
+> **A rollback never crosses the
+> [token-key cutover](token-key-cutover.md)**, which came with `1.4.0`.
+> A `1.4.0` edge holds no org key, so older images can't sign; putting the org
+> key back would reuse org-key leaves, since that edge's org-key index stopped
+> at the cutover while the other edges advanced theirs. A `1.4.0` sead-core
+> keeps accepting tokens signed with the org key until they expire, so a fleet
+> that mixes releases works while it moves forward.
 
 ## Prerequisites
 
@@ -60,7 +63,7 @@ snapshots, only when needed.**
 BACKUP=/var/backups/sead/<UTC timestamp>   # the folder the update's step 1 printed
 ls "$BACKUP"
 cat "$BACKUP/pre-update-images"
-RELEASE=1.4.1   # the release to go back to, as pre-update-images names it
+RELEASE=<X.Y.Z>   # the release to go back to, as pre-update-images names it
 grep '/stardome-sead/' "$BACKUP/pre-update-images" | grep -vF ":$RELEASE@sha256:"   # must print nothing
 ```
 
@@ -69,9 +72,9 @@ The folder must hold `pre-update-commit`, `pre-update-images`,
 pin-service had created it before the update. It never holds `edge.db`.
 
 `pre-update-images` names each image as `X.Y.Z@sha256:<digest>`. The release to
-go back to is the one its SEAD images share; the gateway has its own. Check it
-against the Scope note's table before you go on: when the node may not go back
-to that release, stop here.
+go back to is the one its SEAD images share; the gateway has its own. When it
+is earlier than `1.4.2`, stop here: the Scope note says why, and what to do
+instead.
 
 ## 2. Check out the pre-update commit
 

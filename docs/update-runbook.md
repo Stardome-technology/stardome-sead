@@ -81,7 +81,12 @@ RELEASE=1.4.2   # the release to update to
 grep 'image:' compose.production.yaml
 ```
 
-When edge-service moves from a release before `1.4.0` to `1.4.0` or later,
+Don't update any node to `1.4.0` or `1.4.1`: both are deprecated, since their
+edge-service can refuse to start
+([Do not install 1.4.0 or 1.4.1](token-key-cutover.md#do-not-install-140-or-141)).
+Name `1.4.2` or later.
+
+When edge-service moves from a release before `1.4.0` to `1.4.2` or later,
 follow [Across the token-key cutover](#across-the-token-key-cutover-sead_v140)
 too.
 
@@ -233,8 +238,8 @@ the update crosses it.
 That update has its own steps, in the README section
 [Token-key cutover (sead_v1.4.0)](token-key-cutover.md).
 Follow them in their order: they set when each node's sead-core and
-edge-service may move to `1.4.0`, and which token key files the node's `.env`
-names.
+edge-service may move to the new release, `1.4.2` or later, and which token key
+files the node's `.env` names.
 
 - Until `.env` sets `EDGE_TOKEN_SIGNING_KEY_FILE` and
   `EDGE_TOKEN_PUBLIC_KEY_FILE`, Compose refuses the new commit's files with an
@@ -242,12 +247,11 @@ names.
   `docker compose pull`, before any service restarts.
 - The schema migration that adds the `token_keys` table to `sead.db` first
   ships in the `1.4.0` images; the `0.1.0` images don't have it. sead-core
-  runs it at its first start on `1.4.0`, whether or not the node's edge has
-  crossed the cutover yet.
+  runs it at its first start on `1.4.0` or later, whether or not the node's
+  edge has crossed the cutover yet.
 - A node that has crossed the cutover never rolls back to a release before
-  it, and one whose edge was enrolled before the cutover rolls back only to
-  `1.4.2` or later: see the Scope note in
-  [rollback-runbook.md](rollback-runbook.md).
+  it, and every node rolls back only to `1.4.2` or later: see the Scope note
+  in [rollback-runbook.md](rollback-runbook.md).
 
 ## One-off: shared volume → per-service volumes
 
