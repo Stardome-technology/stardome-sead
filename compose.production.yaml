@@ -40,7 +40,7 @@ services:
       - /tmp
 
   edge-service:
-    image: ghcr.io/stardome-technology/stardome-sead/edge-service:1.4.2@sha256:faff973007b53c1761a6a5a803683b0ea96621d63ba318ae5d5de7c9bc3861be
+    image: ghcr.io/stardome-technology/stardome-sead/edge-service:1.4.4@sha256:69059ea9d3192acd3933832c2c16c0f9f65bfd76b6e1a203b9af1c8375ba72a2
     <<: *hardening
     # A larger memory limit: an out-of-memory kill between an XMSS signature
     # and the event's post spends a key index without using it.
