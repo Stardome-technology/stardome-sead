@@ -583,6 +583,17 @@ curl -sk "https://<node>:30080/frontier?org_id=<old_org_id_hex>" \
 
 Skip this wait when the old key is compromised.
 
+> **Belt and suspenders:** even after the heads match, a node can still be
+> missing an old-org event that never gossiped (a revocation posted to only
+> some nodes, an old edge authorization accepted late). Before signing, spot
+> check each node directly: `GET /edges/<old_org_id_hex>/<old_edge_id_hex>`
+> must answer `"status":"authorized"` for **every** old edge on **every**
+> node of the prerequisites. A node that answers 404/`unauthorized` for an
+> edge you still intend to revoke 9a has already seen a revocation — do not
+> re-revoke it there (see *9a answers `ERR_ORG_NOT_ACTIVE`* below); a node
+> missing the edge's *authorization* never got it and will refuse the
+> revocation — fix replication before the window opens.
+
 ### Find an unused leaf of the old key
 
 Every signature below takes an unused leaf of the **old** key, so it needs that
@@ -624,6 +635,20 @@ key's latest index state. `gen-bootstrap` reads it from the old key's
   with the old key. The old org's edges stay authorized under the old org id,
   and nothing can revoke them later. Signing 9b while the index is in doubt is
   an accepted risk.
+
+  **Accepted risk, stated plainly (9b with a lost index):** reusing a leaf
+  makes a *forgery* possible for anyone who holds the old key's public tree —
+  an attacker with the old `org_pk` could craft a second envelope at that
+  leaf. Two facts bound the risk: the old key is being retired anyway, and
+  since `sead_v1.4.3` the 9b revocation cascades to every edge and token key
+  of the old org, so a forged *edge* event under the old org id can only
+  affect data nobody accepts after 9b lands (the old org id is inactive on
+  every node that saw it). What it does **not** protect: a forged event
+  accepted *before* 9b replicates, or on a node that never sees 9b — post 9b
+  to every node, the IPFS node included, and verify per node below. If the
+  lost index belonged to a key still in use elsewhere, stop: that is not a
+  rotation problem, it is a leaf-reuse exposure — rotate that key per its own
+  runbook first.
 
 ### Sign and post the revocations
 
@@ -738,7 +763,12 @@ further.
   [token-key cutover](token-key-cutover.md) with the new org key and 1.4.2 or
   later, which explains the old mark by the old keys' rows.
 - **9a answers `ERR_ORG_NOT_ACTIVE`:** the old org key is already revoked on that
-  node, so its edges can't be revoked there anymore.
+  node, so its edges can't be revoked there anymore. Don't retry 9a there —
+  since `sead_v1.4.3` the org revocation already cascaded those edges (and the
+  org's token keys) on that node. Check `GET /orgs/<old_org_id_hex>` on every
+  node: if 9b landed anywhere, assume the cascade fired there and treat 9a as
+  done for that node; if 9b has not been posted anywhere yet, a 9b arrived out
+  of order — stop, find who posted it, and reconcile before continuing.
 - **Leaf index looks wrong at any point:** the rotation rule applies — the key
   whose index state is in doubt is **revoked and replaced**; never resume
   signing from a reset or unverified index.
