@@ -156,8 +156,23 @@ Rotate the org key when any of these is true:
   edge-service signs it by itself. From `sead_v1.4.0` on, sign it on the offline
   laptop with `gen-catalog`, with the new org key and section 1's
   `--key-index-db`, and POST it to every node as in section 2, after 2a.
-  `gen-catalog` is a **build-tree tool**, not a published image: build the SEAD
-  source with `-DBUILD_TOOLS=ON` and run `./build/tools/gen-catalog --help`.
+  From `sead_v1.4.3` on, `gen-catalog` is also published as the
+  `ghcr.io/stardome-technology/stardome-sead/gen-catalog:1.4.3` tool image
+  (multi-arch), so no source build is needed:
+
+  ```bash
+  docker run --rm -v "$(pwd):/data" \
+    ghcr.io/stardome-technology/stardome-sead/gen-catalog:1.4.3 \
+    --org-id <new_org_id_hex> \
+    --org-signing-key <new_org_secret_key_hex> \
+    --org-public-key <new_org_public_key_hex> \
+    --key-index-db /data/org-key-index.db \
+    --endpoint <node_id_hex> --address <address> \
+    --out-file /data/catalog.json
+  ```
+
+  The tool flags are identical to the build-tree binary (`gen-catalog --help`);
+  it writes only to your bind-mounts.
 
 > **Secrets stay out of the repo.** Key material and per-node gateway secrets are
 > referenced by name only. Never paste XMSS secret keys into tickets, chats, or
