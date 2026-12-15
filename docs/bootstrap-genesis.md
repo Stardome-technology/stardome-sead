@@ -473,6 +473,13 @@ curl -X POST https://localhost:30080/events \
 
 After `revoke_time` the org key is **inactive**: `GET /orgs/<org_id>` reports
 `"status":"inactive"` and verifiers reject new tokens/events signed by it.
+Since `sead_v1.4.3` the revocation additionally **cascades** to the org's
+edge keys and token keys — their tokens stop too, permanently (a revoked
+identity can never be re-authorized). Note the known limitation: a new
+`org_genesis` signed by the revoked (e.g. stolen) key still reactivates the
+org on this node — revocation alone does not lock out an attacker who holds
+the key, so physical and key-custody controls still apply. A dedicated
+module-extension event will remove this limitation.
 
 **Re-enrolling after a rotation.** A fresh `org_genesis` is accepted only once
 no active key exists for the `org_id` (otherwise `ERR_DUPLICATE_ORG`). Two
@@ -482,7 +489,13 @@ rotation cases:
   first, then revoke the old key. Zero gap where the org is inactive for pinning.
 - **Same `org_id` (e.g. re-enrolling module endorsements):** revoke first, then
   POST the new genesis — the duplicate gate passes because the prior key is no
-  longer active.
+  longer active. **Valid since `sead_v1.4.3`:** that revoke cascades to every
+  edge key and token key of the org, permanently — what reads as "revoke
+  first, then POST the new genesis" silently retires every edge of the org
+  forever. Each edge then needs a **new edge key**, a **new edge id**
+  (`edge_id = SHAKE256(edge_pk)`), a fresh `edge_authorization`, and a fresh
+  event-12 `token_signing_key_authorization` before it can commit again. A
+  dedicated module-extension event will remove this ceremony and its cost.
 
 For the full end-to-end rotation procedure — generating the new XMSS keypair,
 publishing it, and retiring the old key across a live federation — see the
