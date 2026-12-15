@@ -34,13 +34,13 @@ x-hardening: &hardening
 
 services:
   sead-core:
-    image: ghcr.io/stardome-technology/stardome-sead/sead-core:1.4.2@sha256:bdcca922c06210b09f22252a4775e339b68e02b347ad128ad35f754232976b5c
+    image: ghcr.io/stardome-technology/stardome-sead/sead-core:1.4.4@sha256:379865296dffbaad6c758e5306db2aeaf2475eb782666eaaa0c81b24f4cc92f6
     <<: *hardening
     tmpfs:
       - /tmp
 
   edge-service:
-    image: ghcr.io/stardome-technology/stardome-sead/edge-service:1.4.2@sha256:faff973007b53c1761a6a5a803683b0ea96621d63ba318ae5d5de7c9bc3861be
+    image: ghcr.io/stardome-technology/stardome-sead/edge-service:1.4.4@sha256:69059ea9d3192acd3933832c2c16c0f9f65bfd76b6e1a203b9af1c8375ba72a2
     <<: *hardening
     # A larger memory limit: an out-of-memory kill between an XMSS signature
     # and the event's post spends a key index without using it.
@@ -50,7 +50,7 @@ services:
       - /tmp
 
   pin-service:
-    image: ghcr.io/stardome-technology/stardome-sead/pin-service:1.4.2@sha256:03ff869e81f7a4640ceba0d835491183584ea1de86405ae1f7cec29b71c6ef16
+    image: ghcr.io/stardome-technology/stardome-sead/pin-service:1.4.4@sha256:4727e39356617fec51d9096e25085ca45b95037bd08b9e0f5bd4059bf1548d66
     <<: *hardening
     # No `user:`: from v0.1.0 the image runs as 10001:10001, like every other
     # service, and writes its CID-tracker SQLite DB into its own `pin_data`
@@ -62,13 +62,13 @@ services:
       - /tmp
 
   source-data-service:
-    image: ghcr.io/stardome-technology/stardome-sead/source-data-service:1.4.2@sha256:7b3e4033e3b9eb6d444ca4432cc2c3bbeb5afd610dee4d2c0171c774fb4c5693
+    image: ghcr.io/stardome-technology/stardome-sead/source-data-service:1.4.4@sha256:38bc1925b214765570a5705c159a15e741a803786eb788a9e024193201cfade2
     <<: *hardening
     tmpfs:
       - /tmp
 
   gossip-node:
-    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:1.4.2@sha256:0e9d7d7a24b0e5147f2f274edb198bafaabaa883f90e1dc24d2ff8e5297d080a
+    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:1.4.4@sha256:ee54bf3a7583bd13cc0df5a405974bc7bfa9b2b10270fed5e7d79837265a55fc
     <<: *hardening
     # No `user:`: from v0.1.0 the image runs as 10001:10001, so its identity
     # key on the host, mounted from GOSSIP_IDENTITY_DIR at /data/gossip-keys,
@@ -87,7 +87,7 @@ services:
       GOSSIP_DHT: "true"
 
   gateway:
-    image: ghcr.io/stardome-technology/stardome-sead-gateway:0.1.0@sha256:5f9046952a2f3c7bd789996ef8c473659d53973447da099111a4b66ce185414f
+    image: ghcr.io/stardome-technology/stardome-sead-gateway:0.2.1@sha256:7c7e9381ac2f34d6e8add23a032a74c46e7a160c6ed1e5fba607b81e371f7949
     <<: *hardening
     tmpfs:
       - /tmp
