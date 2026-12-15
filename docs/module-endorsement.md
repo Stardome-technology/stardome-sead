@@ -58,6 +58,15 @@ every `org_genesis` accepted for the org. No protocol event removes a module.
   org-key-revoke`), then a fresh `org_genesis` for the same org key listing
   the new module. The duplicate-org gate passes because the revoked key is no
   longer active.
+  - **Cost of the ceremony (valid since `sead_v1.4.3`):** the revoke cascades
+    to every edge key **and** token key of the org, **permanently** — a
+    revoked identity can never be re-authorized. After the ceremony each edge
+    needs a **new edge key**, and so a **new edge id**
+    (`edge_id = SHAKE256(edge_pk)`), a fresh `edge_authorization`, and a
+    fresh event-12 `token_signing_key_authorization` before it can commit
+    again. This is the cost of the ceremony until the dedicated
+    module-extension event exists; that event will remove the ceremony and
+    this cost.
   - Schedule the gap: between revoke and re-genesis the org key is inactive
     and edges stop committing.
   - Window-reuse trick: if the re-genesis reuses the exact same
@@ -83,7 +92,9 @@ An organization on the SEAD is **the smallest logical unit that can exist on
 the DAG and spin edges** — not "the company that owns the modules". You may
 run many orgs per operator, and you may **postpone modules**: if a module is
 not online yet, genesis with what you have (k ≥ 1) and extend the enrolled
-set later via revoke → re-genesis, on your own schedule.
+set later via revoke → re-genesis, on your own schedule. Since `sead_v1.4.3`
+that lifecycle permanently retires the org's edge and token keys — see the
+cost note under "The enrolled set only grows" before scheduling it.
 
 Module sharing across orgs is protocol-legal but discouraged: the endorsement
 is the org key's hardware provenance, and sharing entangles two orgs' roots
@@ -109,7 +120,8 @@ docker run --rm -v "$(pwd):/data" \
 ```
 
 Modules added **after** the genesis still join via the revoke → re-genesis
-lifecycle above.
+lifecycle above — and, since `sead_v1.4.3`, carry its full edge re-key cost
+described there.
 
 For a module that is no longer on the bench — mounted and connected to its
 host, reachable only over the integrator's network — the endorsement is

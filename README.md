@@ -1054,7 +1054,13 @@ module's XMSS key is installed in a genuine Stardome device.
 > (any enrolled module may attest for any of the org's edges), it only ever
 > **grows** (add modules later via `org_key_revoke` → re-genesis; removal
 > requires a new org key), and it is enforced only on the challenge path
-> (`/verify`), never at ingest. "Organization" here is a functional unit —
+> (`/verify`), never at ingest. Since `sead_v1.4.3` the
+> `org_key_revoke` → re-genesis ceremony is costly: the revoke cascades to
+> every edge key and token key of the org, permanently, so after it each edge
+> needs a new edge key, a new edge id (`edge_id = SHAKE256(edge_pk)`), a fresh
+> `edge_authorization`, and a fresh event-12 `token_signing_key_authorization`
+> — until a dedicated module-extension event removes the ceremony and this
+> cost. "Organization" here is a functional unit —
 > the smallest logical unit that can exist on the SEAD and spin edges — not
 > necessarily a company. See [docs/module-endorsement.md](docs/module-endorsement.md).
 
@@ -1485,6 +1491,14 @@ secure offline laptop) and then **POSTed** to `/events` — full procedure,
 flags table, and the two rotation orderings (new `org_id`: genesis-then-revoke;
 same `org_id`: revoke-then-genesis) are in
 [docs/bootstrap-genesis.md — Key revocation](docs/bootstrap-genesis.md#key-revocation).
+
+> **Valid since `sead_v1.4.3`:** `org_key_revoke` **cascades** to the org's
+> edge keys and token keys — their tokens stop too, permanently (a revoked
+> identity can never be re-authorized). Note the known limitation: a new
+> `org_genesis` signed by the stolen (revoked) key still reactivates the org,
+> so revocation alone does not lock out an attacker who holds the key —
+> physical and key-custody controls still apply. A dedicated module-extension
+> event will remove this limitation.
 
 ### Token-key cutover (sead_v1.4.0)
 

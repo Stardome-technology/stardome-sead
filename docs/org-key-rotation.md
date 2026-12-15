@@ -12,7 +12,11 @@ match. So a rotation registers a **new org id**, gives every edge a **new edge
 key**, and so a **new edge id**, under it, and retires the old org with its old
 edges. Revoking an org key and registering the *same* key again isn't a
 rotation: it is how an org [adds a
-module](module-endorsement.md#the-enrolled-set-only-grows).
+module](module-endorsement.md#the-enrolled-set-only-grows). Since
+`sead_v1.4.3` that same-key genesis retires all edges of the org permanently —
+the revoke cascades to the org's edge and token keys — so every edge needs new
+keys, ids and authorizations after it (see the cost note in
+[module-endorsement.md](module-endorsement.md)).
 
 For the underlying primitives — `keygen`, `gen-bootstrap` command usage, the
 revoke envelope format, and the first-boot index handoff — see
@@ -43,6 +47,11 @@ Commits pause only from section 3 to section 6:
 > follow sections 1–8. The edges can't commit in between, and the commits they
 > still hold are refused: their senders must send that data again under the new
 > org id.
+>
+> Since `sead_v1.4.3`: the stolen key can still POST a new genesis on this
+> node and reactivate the old org (a known limitation until a dedicated
+> module-extension event removes it). After revoking, check
+> `GET /orgs/<old_org_id_hex>` on every node for unexpected reactivation.
 
 ## Which steps apply to your release
 
