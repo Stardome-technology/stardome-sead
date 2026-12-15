@@ -50,7 +50,7 @@ services:
       - /tmp
 
   pin-service:
-    image: ghcr.io/stardome-technology/stardome-sead/pin-service:1.4.2@sha256:03ff869e81f7a4640ceba0d835491183584ea1de86405ae1f7cec29b71c6ef16
+    image: ghcr.io/stardome-technology/stardome-sead/pin-service:1.4.4@sha256:4727e39356617fec51d9096e25085ca45b95037bd08b9e0f5bd4059bf1548d66
     <<: *hardening
     # No `user:`: from v0.1.0 the image runs as 10001:10001, like every other
     # service, and writes its CID-tracker SQLite DB into its own `pin_data`
