@@ -1407,7 +1407,29 @@ curl $CURL_TLS https://localhost:30080/events/<token_key_authorization_event_id_
 # Expected: HTTP 200, the stored event
 ```
 
-The same procedure, per edge, is step 3 of
+**Pinning through someone else's node?** If your edge's pins land on a SEAD
+node you do not operate — e.g. you pin through a partner's IPFS node — the
+event 12 above must be posted **on that node too**, with the same `GET
+/events/<event_id>` check there. Each node resolves token keys from its own
+index: an event 12 accepted only on your local node leaves the pinning node
+without an active token key, and its gateway rejects every pin with
+`403 no_active_token_key` even though your own node is fine. Post the same
+envelope there:
+
+```bash
+# CURL_REMOTE: the pinning node's base URL, e.g. https://ipfs.example.net:30080
+curl $CURL_TLS -X POST $CURL_REMOTE/events \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SEAD_AUTH_SECRET" \
+  -d "{\"envelope_hex\": \"$(cat token-key-authorization.hex)\"}"
+
+curl $CURL_TLS $CURL_REMOTE/events/<token_key_authorization_event_id_64hex> \
+  -H "Authorization: Bearer $SEAD_AUTH_SECRET"
+# Expected: HTTP 200, the stored event — on THAT node
+```
+
+The same applies to `edge_authorization` (event 3): the pinning node must
+have it as well. The same procedure, per edge, is step 3 of
 [docs/replace-lost-node-runbook.md](docs/replace-lost-node-runbook.md); the
 cutover ordering rules are in
 [docs/token-key-cutover.md](docs/token-key-cutover.md).
