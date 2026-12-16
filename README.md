@@ -947,9 +947,12 @@ stack's ports answer.
 > `server.key` in `./secrets/`, or the gateway fails to serve HTTPS. The
 > default `GATEWAY_TLS_CERT`/`GATEWAY_TLS_KEY` (`/etc/gateway/certs/...`) are
 > **container** paths: `/etc/gateway/certs` is `./secrets` mounted inside the
-> container — the host has no `/etc/gateway`. Choosing a public vs self-signed
-> cert, issuing and renewing one with certbot (deploy hook + gateway restart),
-> and letting nginx terminate TLS instead: the
+> container — the host has no `/etc/gateway`. With certbot, the pair is a
+> **copy** of two of its files: `fullchain.pem` → `server.crt`,
+> `privkey.pem` → `server.key` (a renewal does **not** propagate by itself —
+> a deploy hook must re-copy and restart the gateway). Choosing a public vs
+> self-signed cert, the full certbot flow (issue, copy, hook, renew), and
+> letting nginx terminate TLS instead: the
 > [gateway README — TLS section](https://github.com/Stardome-technology/stardome-sead-gateway#tls-public-cert-production-vs-self-signed-isolatedown-party)
 > is the single source.
 
