@@ -479,7 +479,8 @@ identity can never be re-authorized). Note the known limitation: a new
 `org_genesis` signed by the revoked (e.g. stolen) key still reactivates the
 org on this node — revocation alone does not lock out an attacker who holds
 the key, so physical and key-custody controls still apply. A dedicated
-module-extension event will remove this limitation.
+module-extension event is designed to remove this limitation; it is not
+implemented and has no announced release.
 
 **Re-enrolling after a rotation.** A fresh `org_genesis` is accepted only once
 no active key exists for the `org_id` (otherwise `ERR_DUPLICATE_ORG`). Two
@@ -495,7 +496,8 @@ rotation cases:
   forever. Each edge then needs a **new edge key**, a **new edge id**
   (`edge_id = SHAKE256(edge_pk)`), a fresh `edge_authorization`, and a fresh
   event-12 `token_signing_key_authorization` before it can commit again. A
-  dedicated module-extension event will remove this ceremony and its cost.
+  dedicated module-extension event is designed to remove this ceremony and
+  its cost; it is not implemented and has no announced release.
 
 For the full end-to-end rotation procedure — generating the new XMSS keypair,
 publishing it, and retiring the old key across a live federation — see the

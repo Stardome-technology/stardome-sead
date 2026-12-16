@@ -64,9 +64,9 @@ every `org_genesis` accepted for the org. No protocol event removes a module.
     needs a **new edge key**, and so a **new edge id**
     (`edge_id = SHAKE256(edge_pk)`), a fresh `edge_authorization`, and a
     fresh event-12 `token_signing_key_authorization` before it can commit
-    again. This is the cost of the ceremony until the dedicated
-    module-extension event exists; that event will remove the ceremony and
-    this cost.
+    again. A dedicated module-extension event is designed to remove the
+    ceremony and this cost; it is **not implemented and has no announced
+    release** — treat the ceremony and its cost as permanent for planning.
   - Schedule the gap: between revoke and re-genesis the org key is inactive
     and edges stop committing.
   - Window-reuse trick: if the re-genesis reuses the exact same
@@ -121,7 +121,9 @@ docker run --rm -v "$(pwd):/data" \
 
 Modules added **after** the genesis still join via the revoke → re-genesis
 lifecycle above — and, since `sead_v1.4.3`, carry its full edge re-key cost
-described there.
+described there. If you need to grow a module fleet without paying that cost
+per addition, model each module as its own org (one genesis per module, at
+manufacturing/enrolment time) instead of extending one org repeatedly.
 
 For a module that is no longer on the bench — mounted and connected to its
 host, reachable only over the integrator's network — the endorsement is

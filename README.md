@@ -1062,9 +1062,10 @@ module's XMSS key is installed in a genuine Stardome device.
 > `org_key_revoke` → re-genesis ceremony is costly: the revoke cascades to
 > every edge key and token key of the org, permanently, so after it each edge
 > needs a new edge key, a new edge id (`edge_id = SHAKE256(edge_pk)`), a fresh
-> `edge_authorization`, and a fresh event-12 `token_signing_key_authorization`
-> — until a dedicated module-extension event removes the ceremony and this
-> cost. "Organization" here is a functional unit —
+> `edge_authorization`, and a fresh event-12 `token_signing_key_authorization`.
+> A dedicated module-extension event is designed to remove the ceremony and
+> this cost; it is **not implemented and has no announced release** — plan
+> around the ceremony as it stands today. "Organization" here is a functional unit —
 > the smallest logical unit that can exist on the SEAD and spin edges — not
 > necessarily a company. See [docs/module-endorsement.md](docs/module-endorsement.md).
 
@@ -1524,7 +1525,8 @@ same `org_id`: revoke-then-genesis) are in
 > `org_genesis` signed by the stolen (revoked) key still reactivates the org,
 > so revocation alone does not lock out an attacker who holds the key —
 > physical and key-custody controls still apply. A dedicated module-extension
-> event will remove this limitation.
+> event is designed to remove this limitation; it is not implemented and has
+> no announced release.
 
 ### Token-key cutover (sead_v1.4.0)
 
