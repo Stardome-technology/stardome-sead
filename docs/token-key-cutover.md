@@ -87,7 +87,7 @@ since the org key's row stays in its `edge.db`
 ([stardome-sead#79](https://github.com/Stardome-technology/stardome-sead/issues/79)).
 
 Pin images **1.4.2 or later**, which keep one mark per key and handle the old
-shared one (next section). A node never rolls back to a release before 1.4.2,
+shared one (next section). A node never rolls back to a release before 1.4.4,
 nor across the cutover ([rollback-runbook.md](rollback-runbook.md)).
 
 ## High-water mark at the first 1.4.2 start
