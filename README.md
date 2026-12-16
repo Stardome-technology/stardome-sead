@@ -943,14 +943,15 @@ stack's ports answer.
 > `export CURL_TLS=""` / `export CURL_TLS="--cacert /path/to/ca.crt"`
 > (public/private CA). The health check above keeps `-k` inline for brevity.
 
-> **⚠️ Gateway TLS — you must provide a certificate.** The gateway terminates
-> TLS using the cert/key you point `GATEWAY_TLS_CERT`/`GATEWAY_TLS_KEY` at
-> (default `/etc/gateway/certs/server.crt` / `.key`, mounted from `./secrets`).
-> If you start the stack without placing `server.crt` + `server.key` in
-> `./secrets/`, the gateway will fail to serve HTTPS. See the
+> **⚠️ Gateway TLS — you must provide a certificate.** Place `server.crt` +
+> `server.key` in `./secrets/`, or the gateway fails to serve HTTPS. The
+> default `GATEWAY_TLS_CERT`/`GATEWAY_TLS_KEY` (`/etc/gateway/certs/...`) are
+> **container** paths: `/etc/gateway/certs` is `./secrets` mounted inside the
+> container — the host has no `/etc/gateway`. Choosing a public vs self-signed
+> cert, issuing and renewing one with certbot (deploy hook + gateway restart),
+> and letting nginx terminate TLS instead: the
 > [gateway README — TLS section](https://github.com/Stardome-technology/stardome-sead-gateway#tls-public-cert-production-vs-self-signed-isolatedown-party)
-> for how to choose between a public cert (production/cross-org) and a
-> self-signed cert (isolated/own-party), and how to generate them.
+> is the single source.
 
 ### Configuration reference
 
@@ -991,7 +992,7 @@ stack's ports answer.
 | `GOSSIP_PNET` | gossip-node | No | `false` | Enable private-network enforcement |
 | `SEAD_AUTH_SECRET` | gateway | **†** | — | Shared secret the gateway requires as `Authorization: Bearer <value>` on its public HTTPS endpoints. It guards the gateway's **public** API (the gRPC calls between the internal C++ services and `gossip-node` do **not** use it). The gateway itself treats an empty value as "auth disabled" (any request accepted with no token), but these Compose files reject an empty value, so a node never starts with auth off by mistake; any **non-empty** value becomes a hard, single accepted Bearer (not "any string"). Generate it with e.g. `openssl rand -hex 32` |
 | `GATEWAY_TLS_ENABLED` | gateway | No | `true` | Enable TLS termination (set false to disable) |
-| `GATEWAY_TLS_CERT` / `GATEWAY_TLS_KEY` | gateway | No | `/etc/gateway/certs/server.crt` / `.key` | TLS cert/key paths (mounted from `./secrets`). **Production/cross-org:** use a public cert (Let's Encrypt). **Isolated/own-party deployment:** self-signed is fine (see the gateway README for the distinction) |
+| `GATEWAY_TLS_CERT` / `GATEWAY_TLS_KEY` | gateway | No | `/etc/gateway/certs/server.crt` / `.key` | TLS cert/key paths **inside the container** — `/etc/gateway/certs` is `./secrets` mounted; the host has no `/etc/gateway`. Public vs self-signed, certbot issuance/renewal: [gateway README, TLS](https://github.com/Stardome-technology/stardome-sead-gateway#tls-public-cert-production-vs-self-signed-isolatedown-party) |
 | `GATEWAY_AUTH_CBOR_ENABLED` | gateway | No | `true` | CBOR auth-token verification (collapsed from auth-service) |
 | `GATEWAY_METRICS_ENABLED` | gateway | No | `true` | Enable `/metrics` endpoint; `false` removes the route |
 | `GATEWAY_METRICS_TOKEN` / `GATEWAY_METRICS_TOKEN_FILE` | gateway | No | — | Bearer token `/metrics` requires. With gateway auth on and no token, the gateway doesn't serve `/metrics`; see [docs/setup-vps.md, "`/metrics`"](docs/setup-vps.md#25-metrics) |

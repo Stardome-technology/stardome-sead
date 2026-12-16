@@ -455,6 +455,17 @@ sudo ln -sf /snap/bin/certbot /usr/local/bin/certbot
 sudo certbot --nginx -d edge.example.com
 ```
 
+> **This certificate is nginx's, for `443`.** In this variant nginx
+> terminates TLS and proxies to the gateway over plain HTTP on
+> `127.0.0.1:30080`, so the gateway itself runs with
+> `GATEWAY_TLS_ENABLED=false` and needs no certificate in `./secrets` —
+> publish `30080` on `127.0.0.1` only, per [2.4](#24-behind-a-reverse-proxy).
+> If instead the gateway keeps its own TLS on `30080` (the reference of
+> [2.1](#21-reference-configuration)), that is a second, separate
+> certificate: see the
+> [gateway README — TLS section](https://github.com/Stardome-technology/stardome-sead-gateway#tls-public-cert-production-vs-self-signed-isolatedown-party)
+> for issuing one with certbot and the deploy hook that renews it.
+
 ### 6.2 Site config
 
 Create `/etc/nginx/sites-available/edge.example.com`:
