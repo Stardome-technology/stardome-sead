@@ -49,8 +49,9 @@ Commits pause only from section 3 to section 6:
 > org id.
 >
 > Since `sead_v1.4.3`: the stolen key can still POST a new genesis on this
-> node and reactivate the old org (a known limitation until a dedicated
-> module-extension event removes it). After revoking, check
+> node and reactivate the old org (a known limitation; a dedicated
+> module-extension event is designed to remove it, but is not implemented and
+> has no announced release). After revoking, check
 > `GET /orgs/<old_org_id_hex>` on every node for unexpected reactivation.
 
 ## Which steps apply to your release
