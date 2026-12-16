@@ -445,7 +445,13 @@ its two invariants. Nginx terminates TLS on `443` and routes:
 
 ```bash
 sudo apt update
-sudo apt install nginx certbot python3-certbot-nginx
+sudo apt install nginx
+
+# certbot from its snap: self-updating and current (the Ubuntu archive build
+# lags, e.g. no ACME Renewal Information support). The snap bundles the nginx
+# plugin — no separate python3-certbot-nginx package.
+sudo snap install --classic certbot
+sudo ln -sf /snap/bin/certbot /usr/local/bin/certbot
 sudo certbot --nginx -d edge.example.com
 ```
 
