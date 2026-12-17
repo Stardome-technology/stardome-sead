@@ -14,18 +14,22 @@ snapshots, only when needed.**
 > release line, where the node's `.env`, keys and Compose services stay as
 > they are.
 >
-> **Every node rolls back only to `1.4.2` or later**, whenever its edge was
+> **Every node rolls back only to `1.4.4` or later**, whenever its edge was
 > enrolled.
 >
-> - **Why `1.4.2`.** `1.4.0` and `1.4.1` are deprecated: don't install them,
+> - **Why `1.4.4`.** Releases before `1.4.3` have a revocation defect that
+>   `1.4.3` fixed, and `1.4.4` carries that fix. Going back below `1.4.3`
+>   lets a revoked edge key, or a revoked or replaced token key, be authorized
+>   again, and an org key revocation no longer cascades to the org's edge keys
+>   and token keys.
+> - **`1.4.0` and `1.4.1` besides.** They are deprecated: don't install them,
 >   not even to go back. Their edge-service checks the single high-water mark
 >   in `edge.db.hwm`, and can refuse to start on any edge whose `edge.db` holds
 >   another key's row above the edge key's
 >   ([stardome-sead#79](https://github.com/Stardome-technology/stardome-sead/issues/79)).
->   `1.4.2` keeps one mark per key but leaves `edge.db.hwm` in place, so going
->   back to `1.4.1` can bring the refusal back.
-> - **No earlier release yet.** Until a release after `1.4.2` ships, no node
->   has an earlier release to go back to.
+> - **No earlier release yet.** No release after `1.4.4` exists yet, so no
+>   node has an earlier release to go back to: fix forward until the next
+>   release ships.
 > - **When you can't roll back, or doubt that you should,** fix forward: update
 >   to a later release that fixes the problem, as
 >   [Update to a release](update-runbook.md#update-to-a-release) describes. When
@@ -73,7 +77,7 @@ pin-service had created it before the update. It never holds `edge.db`.
 
 `pre-update-images` names each image as `X.Y.Z@sha256:<digest>`. The release to
 go back to is the one its SEAD images share; the gateway has its own. When it
-is earlier than `1.4.2`, stop here: the Scope note says why, and what to do
+is earlier than `1.4.4`, stop here: the Scope note says why, and what to do
 instead.
 
 ## 2. Check out the pre-update commit

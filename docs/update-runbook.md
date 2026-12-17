@@ -250,7 +250,7 @@ files the node's `.env` names.
   runs it at its first start on `1.4.0` or later, whether or not the node's
   edge has crossed the cutover yet.
 - A node that has crossed the cutover never rolls back to a release before
-  it, and every node rolls back only to `1.4.2` or later: see the Scope note
+  it, and every node rolls back only to `1.4.4` or later: see the Scope note
   in [rollback-runbook.md](rollback-runbook.md).
 
 ## One-off: shared volume → per-service volumes
