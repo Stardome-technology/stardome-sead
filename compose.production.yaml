@@ -87,7 +87,7 @@ services:
       GOSSIP_DHT: "true"
 
   gateway:
-    image: ghcr.io/stardome-technology/stardome-sead-gateway:0.2.1@sha256:7c7e9381ac2f34d6e8add23a032a74c46e7a160c6ed1e5fba607b81e371f7949
+    image: ghcr.io/stardome-technology/stardome-sead-gateway:0.2.2@sha256:6bb3175eb9367376d049e40f6b298b7e381247d9d91fd9443bcb2621c97354d9
     <<: *hardening
     tmpfs:
       - /tmp
