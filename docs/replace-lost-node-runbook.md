@@ -25,6 +25,25 @@ host or on the surviving nodes, as each step says.
 - **Never run the old node again** if it comes back. Remove it as a node that
   holds a revoked edge: stop its stack and delete its volumes and key files.
 
+## What happens to the lost edge's history
+
+The replacement revokes the lost edge (step 4), and from `sead_v1.4.3` every
+node rejects a revoked edge's commits — including commits signed **before**
+the revocation. This is by design: a node that accepted them would rebuild
+state signed by an identity the protocol declares dead.
+
+Consequences:
+
+- The new node does **not** sync the lost edge's past commits. That history
+  lives only on the nodes that received it before the revocation.
+- The revocation does not remove events already stored on a surviving node —
+  the DAG is append-only — but a node that learns the revocation first will
+  not accept those commits from a peer that lacks them.
+- Where the history must be kept, back up a surviving node's `sead.db`
+  (`scripts/backup_databases.sh`, which excludes `edge.db` by design)
+  **before** posting the revocation in step 5: once the revocation has
+  landed, sync will not deliver those commits to a fresh node.
+
 ## Releases before `sead_v1.4.0`: rotate the org key instead
 
 This section applies only to a lost node that ran a release before
