@@ -322,6 +322,10 @@ another's volume:
 - A node retired for good is revoked on every node first, and only then
   stopped and its volumes and key files deleted:
   [docs/remove-node-runbook.md](docs/remove-node-runbook.md).
+- Adding, retiring, or re-addressing a node in the org's **replication
+  endpoint catalog** is a catalog re-assertion — it changes no keys and
+  revokes nothing:
+  [docs/replication-node-catalog.md](docs/replication-node-catalog.md).
 - A node whose host, disk or `edge_data` volume is lost is replaced by a new
   node with a new edge key, never by restoring `edge.db`:
   [docs/replace-lost-node-runbook.md](docs/replace-lost-node-runbook.md).
@@ -451,7 +455,8 @@ auth tokens are signed by a per-edge token key; see [Token-key cutover](docs/tok
 >
 > - **To be discoverable**, an org's operator must publish a catalog listing their nodes
 >   (node_id + reachable addresses). This is an org decision, like authorizing an edge — it
->   is never inferred from the mesh.
+>   is never inferred from the mesh. To add, retire, or re-address a listed node, the org
+>   re-issues the catalog: [docs/replication-node-catalog.md](docs/replication-node-catalog.md).
 > - **To bootstrap**, a node only needs *one* reachable peer (`GOSSIP_BOOTSTRAP`, mDNS, DHT,
 >   relay, rendezvous, or static config) to reach the mesh, then it can retrieve the observed
 >   orgs' catalogs and frontiers.
