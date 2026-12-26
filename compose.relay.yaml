@@ -23,7 +23,7 @@ name: stardome-sead
 
 services:
   gossip-node:
-    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:1.4.2@sha256:0e9d7d7a24b0e5147f2f274edb198bafaabaa883f90e1dc24d2ff8e5297d080a
+    image: ghcr.io/stardome-technology/stardome-sead/gossip-node:1.4.4@sha256:ee54bf3a7583bd13cc0df5a405974bc7bfa9b2b10270fed5e7d79837265a55fc
     container_name: stardome-relay
     # Publish the libp2p TCP port so other nodes reach this relay at the
     # node's LAN/mesh IP.
