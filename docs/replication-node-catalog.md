@@ -33,6 +33,12 @@ them.
 - `sead_v1.4.3` or later on the nodes. The catalog itself exists from
   `sead_v1.4.0`; from `sead_v1.4.3` the `gen-catalog` tool image is
   published, so no source build is needed.
+- **The catalog-selection fix is currently available only from source.**
+  It is in `stardome-sead-private` main (`17151b9`) but is not yet included
+  in a published SEAD release, including `sead_v1.4.4`. Until the next
+  release contains it, a re-issued catalog may still be ignored on nodes
+  running published images. Do not re-issue a catalog against a production
+  node unless it runs a build containing the fix.
 
 > **Secrets stay out of the repo.** Key material is referenced by name only.
 > Never paste XMSS secret keys into tickets, chats, or git.
@@ -94,34 +100,42 @@ catalog from its own verified DAG state, and gossip spreads the event but
 does not guarantee immediacy. A node that never receives the new catalog
 keeps dialing the old set.
 
-## 3. Check convergence on every node
+## 3. Check ingestion and observer convergence
 
-On **every** node, the new one included:
+`gen-catalog` prints the new catalog's `event_id` on stderr before signing.
+Record it, then check on **every** node — the newly added node included —
+that the event was accepted into that node's verified DAG:
 
 ```bash
-grpcurl -plaintext -d '{"org_id": "<org_id_hex>"}' \
-  localhost:50051 sead_rpc.Core/GetCatalog
-# Expected: event_id equal to the new catalog's event_id, event_type 60
+# CURL_TLS: "-k" for self-signed/isolated, "" or "--cacert <ca.crt>" for public/private CA
+curl $CURL_TLS https://<node>:30080/events/<catalog_event_id_hex> \
+  -H "Authorization: Bearer $SEAD_AUTH_SECRET"
+# Expected: HTTP 200 and event_type 60.
 ```
 
-(`GetCatalog` is the gRPC the observer itself uses; there is no public HTTP
-route for it — run it against the node's core, from the node.)
+This proves the catalog was **ingested**, not yet that the observer selected
+it as the newest catalog. `GetCatalog` is internal gRPC: production compose
+publishes only the gateway's `30080` and gossip's `31002`, sead-core does
+not expose gRPC reflection, and its proto descriptors are not published in
+the public repository — so there is no supported public `grpcurl` check.
 
-Then watch the observer logs on each node: the newly listed endpoint gets
-dialed, the retired one stops appearing. If a pin or sync still goes to the
-retired node after every core answers with the new `event_id`, the problem
-is outside the catalog — the catalog is authoritative for membership, and
-what the observer dials follows it.
+After ingestion, watch each observer's logs for the catalog update and the
+endpoint dials: the newly listed endpoint should be dialed, and the retired
+endpoint should stop appearing. If a pin or sync still goes to the retired
+node after every node has ingested the new catalog, either the node is
+running a build without the selection fix or the problem is outside the
+catalog. The catalog is authoritative for membership; what the observer
+dials follows its selected catalog.
 
 ## Selection rule (what "newest" means)
 
-From `sead_v1.4.3` + the `fix-catalog-selection-by-asserted-at` fix
-(`stardome-sead-private` `17151b9`): among an org's catalogs the one with
-the **newest `asserted_at`** is authoritative; `event_id` (a content hash)
-breaks ties only, so any two nodes holding the same catalog events always
-select the same one. Before that fix, `GetCatalog` ranked by `event_id`
-alone and a re-issued catalog was ignored about half the time — re-issue
-only against nodes that carry the fix.
+The `fix-catalog-selection-by-asserted-at` fix (`stardome-sead-private`
+`17151b9`) is in main but **not yet in any published SEAD release**. A build
+containing it treats the catalog with the **newest `asserted_at`** as
+authoritative; `event_id` (a content hash) breaks ties only, so any two
+nodes holding the same catalog events always select the same one. Published
+releases through `sead_v1.4.4` rank catalogs by `event_id` alone, so a
+re-issued catalog can be ignored about half the time.
 
 Two edge cases behave deliberately:
 
@@ -140,8 +154,9 @@ Two edge cases behave deliberately:
   nodes; the envelope is idempotent to re-post (same `event_id`, stored
   once).
 - **Wrong endpoint set signed**: sign a new catalog with the corrected set
-  (one more leaf) and post it — the newer `asserted_at` wins on every node.
-  The wrong catalog stays in the DAG as history; nothing removes it.
+  (one more leaf) and post it — on nodes carrying the selection fix, the
+  newer `asserted_at` wins. The wrong catalog stays in the DAG as history;
+  nothing removes it.
 - **Leaf-index guard**: `gen-catalog` refuses to sign when
   `org-key-index.db` is not past every leaf the org key has signed at, same
   rule as every other offline org-key ceremony
